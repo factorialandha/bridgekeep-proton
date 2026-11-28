@@ -110,7 +110,7 @@ ANALYZER_IMAGE ?= proton-analyzer
 PYTHON_IMAGE   ?= python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
 
 analyzer-build:
-	docker build -t $(ANALYZER_IMAGE):local analyzer/
+	docker build --build-arg APT_REFRESH=$$(date -u +%F) -t $(ANALYZER_IMAGE):local analyzer/
 
 ## One-time setup: config/ and the secrets (outside the checkout) for `docker compose --profile analyzer up -d`.
 analyzer-init:

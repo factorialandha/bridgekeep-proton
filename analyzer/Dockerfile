@@ -22,6 +22,9 @@ LABEL org.opencontainers.image.title="bridgekeep-analyzer" \
       org.opencontainers.image.source="https://github.com/factorialandha/bridgekeep-proton" \
       org.opencontainers.image.revision="${IMAGE_REVISION}" \
       org.opencontainers.image.licenses="GPL-3.0-or-later"
+# APT_REFRESH (a date) changes the cache key of the upgrade below, so a
+# rebuild on a host with a warm Docker cache still takes that day's fixes.
+ARG APT_REFRESH=""
 # Take Debian security fixes newer than the base image, and drop pip and
 # ensurepip: nothing installs packages at runtime, and pip's vendored copies
 # of urllib3, msgpack and pkg_resources are what the scanner flags.

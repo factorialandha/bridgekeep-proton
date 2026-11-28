@@ -63,7 +63,7 @@ case $target in
   check-upstream) bash scripts/update-bridge.sh --check ;;
   auto-update)    bash scripts/auto-update.sh ;;
   deploy-update)  bash scripts/preflight.sh && bash scripts/auto-update.sh --deploy ;;
-  analyzer-build) docker build -t "$ANALYZER_IMAGE:local" analyzer/ ;;
+  analyzer-build) docker build --build-arg "APT_REFRESH=$(date -u +%F)" -t "$ANALYZER_IMAGE:local" analyzer/ ;;
   analyzer-init)  ANALYZER_IMAGE=$ANALYZER_IMAGE bash scripts/analyzer-init.sh ;;
   ''|-h|--help|help) usage ;;
   *)              echo "make.sh: unknown target '$target'" >&2; usage >&2; exit 2 ;;

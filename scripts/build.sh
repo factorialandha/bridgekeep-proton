@@ -63,5 +63,6 @@ exec "${docker_build[@]}" \
   --build-arg BRIDGE_SOURCE_H1="${BRIDGE_SOURCE_H1:-}" \
   --build-arg BRIDGE_SOURCE_COMMIT="${BRIDGE_SOURCE_COMMIT:-}" \
   --build-arg GO_TOOLCHAIN="${GO_TOOLCHAIN:-}" \
+  --build-arg APT_REFRESH="${APT_REFRESH:-$(date -u +%F)}" \
   --label "bridgekeep.recipe=$(recipe)" \
   "$@" .
