@@ -157,6 +157,9 @@ LABEL org.opencontainers.image.title="proton-bridge" \
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# APT_REFRESH (a date) changes the cache key of the upgrade below, so a
+# rebuild on a host with a warm Docker cache still takes that day's fixes.
+ARG APT_REFRESH=""
 # pass + gnupg: keychain backend. socat: forwarders. tini: PID 1.
 # libsecret/libfido2: libraries the Bridge core may link against.
 # Upgrade first: the pinned base image can lag Debian security updates.

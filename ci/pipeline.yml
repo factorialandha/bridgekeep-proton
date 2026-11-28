@@ -277,11 +277,14 @@ jobs:
   upstream-check:
     runs-on: linux
     timeout: 10m
-    image: debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
     when: { event: [schedule, manual] }
     continue-on-error: true
+    # Runs on the host, not in a job image: job containers run as the slot's
+    # own user, so apt-get can't install the tools there. update-bridge.sh
+    # runs itself in its pinned Debian container through host Docker
+    # (protected runs only, which schedule and manual runs on main are).
+    env: { UPDATE_BRIDGE_USE_DOCKER: "1" }
     script: |
-      apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl jq >/dev/null
       set +e
       out=$(scripts/update-bridge.sh --check); rc=$?
       echo "$out"

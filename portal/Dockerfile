@@ -28,6 +28,9 @@ RUN python -m venv /venv \
  && /venv/bin/pip uninstall --yes pip
 
 FROM ${PYTHON_IMAGE}
+# APT_REFRESH (a date) changes the cache key of the upgrade below, so a
+# rebuild on a host with a warm Docker cache still takes that day's fixes.
+ARG APT_REFRESH=""
 # Debian security fixes newer than the base image; no pip or ensurepip at runtime.
 # hadolint ignore=DL3005
 RUN apt-get update --error-on=any \
