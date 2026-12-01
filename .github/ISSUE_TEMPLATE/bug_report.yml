@@ -45,9 +45,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Bridgekeep commit
-      description: The output of `git rev-parse --short HEAD` in your checkout, and the branch.
-      placeholder: main @ 1234abc
+      label: Bridgekeep version
+      description: The Version line from `./bridgekeep status`.
+      placeholder: 0.1.0 (1234abc)
     validations:
       required: true
   - type: input

@@ -39,4 +39,5 @@ be named.
 ## Supported versions
 
 Only the latest commit on `main` is supported. Fixes land on `preview` first
-and then on `main`; update with `git pull && ./bridgekeep setup`.
+and then on `main`; update with `git pull && ./bridgekeep setup`
+(on Proxmox, run the install command again).
