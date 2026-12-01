@@ -117,16 +117,24 @@ a reason and everything else stays green.
   3. Commit `cosign.pub` as `keys/cosign-main.pub`.
   4. Keep `cosign.key` and its password somewhere offline, such as a password
      manager, and delete the folder.
-  5. Check that Outpost keeps the key from preview: start a manual run of
-     `preview` (**Run pipeline**). Its `main-signing-canary` job names the
-     environment and fails if it can read `COSIGN_MAIN_PRIVATE_KEY`. It passes
-     if Outpost refuses or skips the job, or the secret arrives empty. If it
+  5. Check that Outpost keeps the key from preview. This was done once with
+     a `main-signing-canary` job, since removed because Outpost's refusal
+     marks every manual preview run red. To check again, add back a
+     manual-only preview job that names `environment: main-signing` and fails
+     if `${{ secrets.COSIGN_MAIN_PRIVATE_KEY }}` is non-empty, run it once,
+     then remove it. It passes if Outpost refuses or skips the job, or the
+     secret arrives empty. If it
      fails, delete the environment's secrets at once and make a new main key:
      preview runs could read the old one, so treat it as exposed. Main then
      needs another way to sign. Don't promote main's key to `main` until this
      has passed and the result is recorded here.
 
-     Result: not run yet.
+     Result (2026-12-01, bridgekeep-proton manual preview run #12): passed.
+     Outpost refused the job before it started: "'preview' may not deploy to
+     'main-signing', which takes main." That refusal is the passing result. Before the
+     environment existed, the main key was briefly a repo-level secret
+     (about three minutes, during one preview push run whose jobs don't
+     reference it); the maintainer accepted keeping the key.
 
 **Switching main to its own key.** The images on `main` from before this
 change are signed with the preview key, so hosts on `main` refuse them once
