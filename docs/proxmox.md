@@ -4,7 +4,7 @@ One command installs Bridgekeep on a Proxmox VE host, with no git needed. Run
 it in the host's shell as root (the web UI's node **Shell**, or SSH).
 
 ```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/preview/deploy/proxmox/install.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/main/deploy/proxmox/install.sh)"
 ```
 
 It downloads Bridgekeep from GitHub to `/root/bridgekeep`, adds a
@@ -15,7 +15,7 @@ By default the container gets 2 cores, 2 GB of memory and a 20 GB disk, so
 the host needs that much to spare. Keep Proxmox itself up to date (see
 [If something goes wrong](#if-something-goes-wrong)).
 
-A git checkout works too: `git clone -b preview https://github.com/factorialandha/bridgekeep-proton.git bridgekeep && cd bridgekeep && ./bridgekeep setup`.
+A git checkout works too: `git clone -b main https://github.com/factorialandha/bridgekeep-proton.git bridgekeep && cd bridgekeep && ./bridgekeep setup`.
 Clone it as root (see below).
 
 **If curl says 404,** the repository isn't public to you (for example a
@@ -25,7 +25,7 @@ for the repository only, with *Contents: read-only*. Then:
 
 ```sh
 read -rsp 'GitHub token: ' GITHUB_TOKEN && export GITHUB_TOKEN && echo
-bash -c "$(curl -fsSL -K- <<<"header = \"Authorization: Bearer $GITHUB_TOKEN\"" https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/preview/deploy/proxmox/install.sh)"; unset GITHUB_TOKEN
+bash -c "$(curl -fsSL -K- <<<"header = \"Authorization: Bearer $GITHUB_TOKEN\"" https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/main/deploy/proxmox/install.sh)"; unset GITHUB_TOKEN
 ```
 
 `read -s` keeps the token out of your shell history, and `-K-` keeps it off

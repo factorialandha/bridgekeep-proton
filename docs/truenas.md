@@ -38,7 +38,7 @@ In the shell:
 ```sh
 sudo -i
 cd /mnt/tank/bridgekeep        # your dataset's folder
-git clone -b preview https://github.com/factorialandha/bridgekeep-proton.git repo
+git clone -b main https://github.com/factorialandha/bridgekeep-proton.git repo
 cd repo
 ./bridgekeep setup
 ```

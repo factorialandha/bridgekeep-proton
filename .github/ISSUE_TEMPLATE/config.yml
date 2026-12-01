@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/factorialandha/bridgekeep-proton/security/advisories/new
+    about: Please report vulnerabilities privately, not as a public issue.
+  - name: Proton Mail Bridge problems
+    url: https://github.com/ProtonMail/proton-bridge/issues
+    about: Problems in Bridge itself, not in how Bridgekeep packages it.

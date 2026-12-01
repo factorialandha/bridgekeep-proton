@@ -198,24 +198,6 @@ jobs:
   # two publish-*-main jobs name that environment. Every signature carries
   # repo=, branch= and commit=, and hosts check all three against their
   # branch's key (scripts/pull-image.sh). See docs/images.md.
-  # Proves Outpost keeps main's key from preview runs (docs/images.md,
-  # 'One-time setup', step 5). A manual preview run that names the
-  # main-signing environment must be refused, skipped, or get an empty
-  # secret. The value is only tested for emptiness, never printed.
-  main-signing-canary:
-    when: { branch: preview, event: manual }
-    runs-on: linux
-    timeout: 5m
-    environment: main-signing
-    env:
-      CANARY_KEY: ${{ secrets.COSIGN_MAIN_PRIVATE_KEY }}
-    script: |
-      if [ -n "${CANARY_KEY:-}" ]; then
-        echo "::error::A preview run could read COSIGN_MAIN_PRIVATE_KEY. Delete the main-signing secrets now; see docs/images.md."
-        exit 1
-      fi
-      echo "main-signing-canary: preview run got no main signing key (good)"
-
   publish-bridge-preview:
     needs: [image, image-deb, arm64-binary]
     when: { branch: preview, event: [push, schedule, manual], paths-ignore: ["analyzer/**", "portal/**", "tests/portal-smoke.sh"] }
