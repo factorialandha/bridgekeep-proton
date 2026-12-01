@@ -126,7 +126,13 @@ a reason and everything else stays green.
      needs another way to sign. Don't promote main's key to `main` until this
      has passed and the result is recorded here.
 
-     Result: not run yet.
+     Result (2026-12-01, bridgekeep-proton manual preview run #12): passed.
+     Outpost refused the job before it started: "'preview' may not deploy to
+     'main-signing', which takes main." The job shows as failed in that run
+     because it was refused, which is the expected result. Before the
+     environment existed, the main key was briefly a repo-level secret
+     (about three minutes, during one preview push run whose jobs don't
+     reference it); the maintainer accepted keeping the key.
 
 **Switching main to its own key.** The images on `main` from before this
 change are signed with the preview key, so hosts on `main` refuse them once
