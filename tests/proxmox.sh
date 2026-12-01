@@ -109,7 +109,7 @@ GITHUB_TOKEN=github_pat_TEST123 inst --yes --portal && ok "install command on a 
 grep -q "commit=$sha" "$dl/.bridgekeep/download" && ok "records the downloaded commit" || bad "commit record"
 ! grep -q TEST123 "$PX/curl-args" && grep -q 'Authorization: Bearer github_pat_TEST123' "$PX/curl-cfg" \
   && ok "token goes to curl on stdin, never in its arguments" || bad "token handling"
-grep -qx -- '--proto' "$PX/curl-args" && grep -q 'api.github.com/repos/factorialandha/bridgekeep-proton/tarball/preview' "$PX/curl-args" \
+grep -qx -- '--proto' "$PX/curl-args" && grep -q 'api.github.com/repos/factorialandha/bridgekeep-proton/tarball/main' "$PX/curl-args" \
   && ok "https only, from GitHub's API" || bad "curl URL/options"
 [[ -x $PX/host/bin/bridgekeep ]] && grep -q "exec $dl/bridgekeep" "$PX/host/bin/bridgekeep" && ok "bridgekeep command installed" || bad "host command"
 c=$PX/root/105/opt/bridgekeep
@@ -122,7 +122,7 @@ echo keep >"$dl/.bridgekeep/logs/old.log"; echo stray >"$dl/stray-file"
 inst --yes && [[ -f $dl/.bridgekeep/logs/old.log && ! -e $dl/stray-file ]] && ! has "pct create" "$PX/log" \
   && ok "running it again updates in place, keeps logs, reuses the container" || bad "install again"
 : >"$PX/curl-cfg"
-MOCK_CURL_404=1 inst; [[ $? != 0 ]] && has "didn.t find factorialandha/bridgekeep-proton at preview" "$PX/out" && ! grep -q Authorization "$PX/curl-cfg" \
+MOCK_CURL_404=1 inst; [[ $? != 0 ]] && has "didn.t find factorialandha/bridgekeep-proton at main" "$PX/out" && ! grep -q Authorization "$PX/curl-cfg" \
   && ok "not found: names the repo and branch" || bad "404 hint"
 GITHUB_TOKEN='x" -o /tmp/evil' inst; [[ $? != 0 ]] && has "doesn't look like a GitHub token" "$PX/out" && ok "refuses a malformed token" || bad "token check"
 mkdir -p "$PX/host/other"; echo mine >"$PX/host/other/notes.txt"
