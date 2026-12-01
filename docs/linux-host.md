@@ -46,7 +46,7 @@ URLs.
 ## 2. Run setup
 
 ```sh
-git clone -b preview https://github.com/factorialandha/bridgekeep-proton.git bridgekeep
+git clone -b main https://github.com/factorialandha/bridgekeep-proton.git bridgekeep
 cd bridgekeep
 ./bridgekeep setup
 ```

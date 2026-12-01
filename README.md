@@ -126,10 +126,18 @@ at your own risk with respect to Proton's terms of service.
 Choose the guide for your host. Each one runs the same setup, which walks
 you through everything and ends with a PASS/FAIL table.
 
+Install from the `main` branch, as below. `preview` is where changes land
+first for testing, and can break.
+
+The signed, prebuilt images aren't public yet, so setup builds them from
+source on your machine. That takes 5 to 15 minutes the
+first time and needs no extra steps. To skip the image lookup, run
+`./bridgekeep setup --build`.
+
 ### Linux (Debian, Ubuntu, Raspberry Pi OS, and others)
 
 ```sh
-git clone -b preview https://github.com/factorialandha/bridgekeep-proton.git bridgekeep
+git clone -b main https://github.com/factorialandha/bridgekeep-proton.git bridgekeep
 cd bridgekeep
 ./bridgekeep setup
 ```
@@ -141,7 +149,7 @@ Full guide: [docs/linux-host.md](docs/linux-host.md).
 In the Proxmox host's shell, as root (the web UI's node **Shell**, or SSH):
 
 ```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/preview/deploy/proxmox/install.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/main/deploy/proxmox/install.sh)"
 ```
 
 It makes an unprivileged Debian container with Docker for Bridgekeep and runs
@@ -156,7 +164,7 @@ Create an encrypted dataset with the **Generic** preset in the web UI, then in
 ```sh
 sudo -i
 cd /mnt/tank/bridgekeep        # your dataset
-git clone -b preview https://github.com/factorialandha/bridgekeep-proton.git repo
+git clone -b main https://github.com/factorialandha/bridgekeep-proton.git repo
 cd repo
 ./bridgekeep setup
 ```
@@ -308,6 +316,9 @@ Details: [docs/alerts.md](docs/alerts.md).
 - **Back up encrypted.** Anyone with a copy of Bridgekeep's data can read your
   mailbox. See [docs/operations.md](docs/operations.md#backup-and-restore).
 
+Found a vulnerability? Please report it privately, as [SECURITY.md](SECURITY.md)
+describes, not in a public issue.
+
 ## Documentation
 
 Start with [docs/README.md](docs/README.md). The main guides:
@@ -330,6 +341,8 @@ builds, smoke-tests and scans every image, rebuilds daily to pick up security
 fixes, and warns when Proton releases a new Bridge. CI never deploys. See
 [docs/testing.md](docs/testing.md) for end-to-end testing with a real
 account.
+
+To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -316,7 +316,8 @@ s3_build() {
   done_mark build
   ok "Built Bridge $version"
   if $PULL_HINT; then
-    note "Next time: run docker login ghcr.io once and Bridge downloads in a minute. Use a classic token"
+    note "The published images aren't public yet, so building here is expected. If your GitHub account"
+    note "can read them, run docker login ghcr.io once and Bridge downloads in a minute. Use a classic token"
     note "with only read:packages and an expiry (https://github.com/settings/tokens/new?scopes=read:packages);"
     note "docker keeps it in ~/.docker/config.json."
   fi

@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in Bridgekeep doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please don't include passwords, API keys, webhook URLs, email addresses, mail content, hostnames or IP addresses. For a security problem, use **Report a vulnerability** on the Security tab instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run ./bridgekeep setup
+        2. ...
+    validations:
+      required: false
+  - type: dropdown
+    id: host
+    attributes:
+      label: Host
+      options:
+        - Linux (Debian, Ubuntu, Raspberry Pi OS or similar)
+        - Proxmox VE
+        - TrueNAS SCALE
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: CPU
+      options:
+        - arm64
+        - amd64 (x86_64)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bridgekeep commit
+      description: The output of `git rev-parse --short HEAD` in your checkout, and the branch.
+      placeholder: main @ 1234abc
+    validations:
+      required: true
+  - type: input
+    id: docker
+    attributes:
+      label: Docker version
+      description: The output of `docker version --format '{{.Server.Version}}'`.
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of ./bridgekeep doctor
+      description: Read it first and remove anything private.
+      render: text
+    validations:
+      required: false

@@ -422,8 +422,8 @@ cmd_setup() {
   say "    $bk shell    a root shell inside the container"
   if downloaded; then
     say "  Update Bridgekeep: run the install command again (docs/proxmox.md):"
-    say "    bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/preview/deploy/proxmox/install.sh)\""
-    say "    (while the repository is private, the token version in docs/proxmox.md)"
+    say "    bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/main/deploy/proxmox/install.sh)\""
+    say "    (for a private copy, the token version in docs/proxmox.md)"
   else
     say "  Update Bridgekeep: git pull && ./bridgekeep setup"
   fi

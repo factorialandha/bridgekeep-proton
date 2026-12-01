@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bridgekeep on Proxmox VE in one command. In the Proxmox host's shell, as root:
 #
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/preview/deploy/proxmox/install.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/factorialandha/bridgekeep-proton/main/deploy/proxmox/install.sh)"
 #
 # Downloads Bridgekeep from GitHub (no git needed) to /root/bridgekeep, puts a
 # `bridgekeep` command on this host, and runs setup, which makes Bridgekeep's
@@ -16,7 +16,7 @@ set -euo pipefail
 umask 022
 
 REPO=factorialandha/bridgekeep-proton
-REF=${BRIDGEKEEP_REF:-preview}
+REF=${BRIDGEKEEP_REF:-main}
 DIR=${BRIDGEKEEP_DIR:-/root/bridgekeep}
 BIN=${BRIDGEKEEP_BIN:-/usr/local/sbin/bridgekeep}
 API=https://api.github.com/repos/$REPO/tarball/$REF
