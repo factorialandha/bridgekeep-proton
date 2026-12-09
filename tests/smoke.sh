@@ -25,7 +25,13 @@ cleanup() {
   docker volume rm "$vol" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-fail() { echo "FAIL: $*" >&2; docker logs "$ctr" 2>&1 | tail -n 50 >&2 || true; exit 1; }
+# The reason goes last, after the logs, so a caller that shows only the end
+# of this output (scripts/pull-image.sh, setup) still shows what failed.
+fail() {
+  { echo "--- Bridge container log (last 30 lines) ---"; docker logs "$ctr" 2>&1 | tail -n 30; } >&2 || true
+  if [[ -n ${relay:-} ]]; then { echo "--- mail-apps relay log ---"; docker logs "$relay" 2>&1 | tail -n 15; } >&2 || true; fi
+  echo "FAIL: $*" >&2; exit 1
+}
 pass() { echo "ok: $*"; }
 
 docker network create "$net" >/dev/null
@@ -105,23 +111,31 @@ cleanup_relay() { docker rm -f "$relay" >/dev/null 2>&1 || true; docker volume r
 trap 'cleanup_relay; cleanup' EXIT
 docker run -d --name "$relay" --network "$net" --user 10005:10005 "${hardening[@]}" --tmpfs /home/bridge:size=1m \
   -v "$rvol:/mail-apps" -e RELAY_NAMES=mail.local,192.168.1.20 -e RELAY_ROUTES=1993=bridge:1143,1465=bridge:1025 \
-  --entrypoint /usr/bin/tini "$IMAGE" -- /usr/local/bin/bridgekeep-broker relay >/dev/null
+  --entrypoint /usr/bin/tini "$IMAGE" -- /usr/local/bin/bridgekeep-broker relay >/dev/null \
+  || fail "the mail-apps relay container didn't start"
 ok=false
 for _ in $(seq 1 20); do
   docker exec "$relay" /usr/local/bin/bridgekeep-broker relay-health 2>/dev/null && { ok=true; break; }
   sleep 1
 done
-$ok || { docker logs "$relay" >&2; fail "mail-apps relay did not answer TLS"; }
+$ok || fail "mail-apps relay did not answer TLS"
 pass "mail-apps relay answers TLS on 1993 and 1465"
 fp=$(docker exec "$relay" /usr/local/bin/bridgekeep-broker relay-cert --fingerprint)
 [[ $fp =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ ]] || fail "relay fingerprint: $fp"
-[[ $(docker exec "$relay" stat -c '%a %u' /mail-apps/key.pem) == "600 10005" ]] || fail "relay key is not 0600 10005"
+keymode=$(docker exec "$relay" stat -c '%a %u' /mail-apps/key.pem 2>&1 || true)
+[[ $keymode == "600 10005" ]] || fail "relay key should be mode 600 owned by 10005, is: $keymode"
 pass "relay certificate made; its key is 0600 and the relay's own"
 out=$(docker run --rm --network "$net" --entrypoint bash "$IMAGE" -c \
   "exec 3<>/dev/tcp/$relay/1993 && printf 'a LOGIN x y\r\n' >&3 && (timeout 5 cat <&3 || true)" | tr -d '\0' | head -c 200)
 [[ $out != *OK* && $out != *BAD* && $out != *NO* ]] || fail "relay answered plain text: $out"
 pass "relay never speaks plain text"
-docker logs "$relay" 2>&1 | grep -q 'TLS handshake with .* failed' || fail "relay didn't log the plain-text attempt"
+# Container logs can arrive a moment late on a slow host: look for up to 10 s.
+ok=false
+for _ in $(seq 1 20); do
+  docker logs "$relay" 2>&1 | grep -q 'TLS handshake with .* failed' && { ok=true; break; }
+  sleep 0.5
+done
+$ok || fail "relay didn't log the plain-text attempt"
 cleanup_relay
 
 echo "smoke test passed"

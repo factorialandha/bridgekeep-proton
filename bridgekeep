@@ -287,9 +287,14 @@ pull_signed() {
     0) return 0 ;;
     4) grep -q 'not signed in' "$logf" && PULL_HINT=true
        note "Building here instead: ${why:-no published image}"; return 4 ;;
+    5) # Signed correctly, so not tampering; it just didn't pass here. Build
+       # here instead: the same smoke test then runs on that build (step 4),
+       # and if it fails too, its full log shows why.
+       note "The downloaded $what image's signature was fine, but it ${why#the signed image }"
+       note "Building here instead (5 to 15 minutes)"; return 4 ;;
     *) show_log "$logf"
        fail "${why:-The published $what image could not be checked.}" \
-         "don't use that image; a failed signature can mean it was tampered with. To build from source on this host instead: ./bridgekeep setup --build" ;;
+         "nothing was installed. To build from source on this host instead: ./bridgekeep setup --build" ;;
   esac
 }
 
