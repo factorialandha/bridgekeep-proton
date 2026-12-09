@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { Check, CircleAlert, Copy, Download, Eye, EyeOff, Info, Loader2, Lock, Smartphone, Wifi } from "lucide-react"
 import { api, ApiError, type MailAppsData } from "@/api"
@@ -25,10 +25,13 @@ function sentence(s: string) {
 
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [said, setSaid] = useState("")
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
   if (!navigator.clipboard) return null
+  const tell = (msg: string, ms: number) => { clearTimeout(timer.current); setSaid(msg); timer.current = setTimeout(() => setSaid(""), ms) }
   const copy = () => navigator.clipboard.writeText(value).then(
-    () => { setSaid("Copied."); setTimeout(() => setSaid(""), 1500) },
-    () => { setSaid("Couldn't copy. Select the text instead."); setTimeout(() => setSaid(""), 4000) })
+    () => tell("Copied.", 1500),
+    () => tell("Couldn't copy. Select the text instead.", 4000))
   return (
     <>
       <Button type="button" variant="ghost" size="icon" className={iconBtn} aria-label={`Copy ${label}`} onClick={copy}>
@@ -90,9 +93,10 @@ function Password({ account }: { account: string }) {
             <>
               <div className="flex flex-wrap items-center gap-1">
                 {/* Groups of four are easier to read out and type; copying gives the real thing. */}
-                <code className="flex min-w-0 flex-wrap gap-x-2 rounded-md bg-muted px-2 py-1.5 font-mono text-base tracking-wide" aria-label={shown.password}>
-                  {shown.password.match(/.{1,4}/g)?.map((g, i) => <span key={i} aria-hidden="true">{g}</span>)}
+                <code className="flex min-w-0 flex-wrap gap-x-2 rounded-md bg-muted px-2 py-1.5 font-mono text-base tracking-wide" aria-hidden="true">
+                  {shown.password.match(/.{1,4}/g)?.map((g, i) => <span key={i}>{g}</span>)}
                 </code>
+                <span className="sr-only">{shown.password}</span>
                 <CopyButton value={shown.password} label="password" />
                 <Button type="button" variant="ghost" size="icon" className={iconBtn} aria-label="Hide password" onClick={() => hide("Password hidden.")}><EyeOff /></Button>
               </div>
@@ -112,9 +116,12 @@ function Password({ account }: { account: string }) {
 }
 
 type Confirm = (address: string) => Promise<boolean>
+/** Opening a dialog starts without the last attempt's error. */
+type Opened = () => void
 
-function TurnOn({ data, busy, fail, onConfirm }: { data: MailAppsData; busy: boolean; fail: string; onConfirm: Confirm }) {
-  const [open, setOpen] = useState(false)
+function TurnOn({ data, busy, fail, onConfirm, onOpen }: { data: MailAppsData; busy: boolean; fail: string; onConfirm: Confirm; onOpen: Opened }) {
+  const [open, setOpenRaw] = useState(false)
+  const setOpen = (o: boolean) => { if (o) onOpen(); setOpenRaw(o) }
   const choices = data.addresses
   const [address, setAddress] = useState("")
   useEffect(() => {
@@ -154,8 +161,9 @@ function TurnOn({ data, busy, fail, onConfirm }: { data: MailAppsData; busy: boo
   )
 }
 
-function TurnOff({ busy, fail, onConfirm }: { busy: boolean; fail: string; onConfirm: Confirm }) {
-  const [open, setOpen] = useState(false)
+function TurnOff({ busy, fail, onConfirm, onOpen }: { busy: boolean; fail: string; onConfirm: Confirm; onOpen: Opened }) {
+  const [open, setOpenRaw] = useState(false)
+  const setOpen = (o: boolean) => { if (o) onOpen(); setOpenRaw(o) }
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild><Button variant="outline" className="min-h-11 sm:min-h-9" disabled={busy}>Turn off</Button></DialogTrigger>
@@ -217,7 +225,12 @@ export function MailAppsPage() {
         <Alert variant="destructive"><CircleAlert /><AlertTitle>The host didn't make the last change</AlertTitle>
           <AlertDescription>{sentence(d.result)}</AlertDescription></Alert>
       )}
-      {error && <p role="status" className="text-sm text-muted-foreground">Couldn't refresh this page. It tries again shortly.</p>}
+      {error && (
+        <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+          Couldn't refresh this page.{settling ? " It tries again shortly." : ""}
+          <Button type="button" variant="link" className="h-auto min-h-11 p-0 sm:min-h-0" onClick={reload}>Try again</Button>
+        </p>
+      )}
 
       <Card className="gap-4">
         <CardHeader aria-live="polite">
@@ -239,8 +252,8 @@ export function MailAppsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {d.on ? <TurnOff busy={busy || d.pending} fail={fail} onConfirm={set(false)} />
-            : <TurnOn data={d} busy={busy || d.pending} fail={fail} onConfirm={set(true)} />}
+          {d.on ? <TurnOff busy={busy || d.pending} fail={fail} onConfirm={set(false)} onOpen={() => setFail("")} />
+            : <TurnOn data={d} busy={busy || d.pending} fail={fail} onConfirm={set(true)} onOpen={() => setFail("")} />}
         </CardContent>
       </Card>
 

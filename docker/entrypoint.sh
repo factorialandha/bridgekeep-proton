@@ -103,7 +103,7 @@ listen_addrs() {
     # shellcheck disable=SC2086  # split the space-separated list
     printf '%s\n' $FORWARD_BIND_ADDRS
   else
-    hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^127\.' || true
+    hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^127\.' | grep -vxF -- "${MAIL_APPS_BIND_ADDR:-none}" || true
   fi
 }
 

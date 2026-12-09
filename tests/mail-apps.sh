@@ -59,10 +59,19 @@ case "$*" in
   "-4 -o addr show") printf '1: lo    inet 127.0.0.1/8 scope host lo\n2: eth0    inet 192.168.1.20/24 brd 192.168.1.255 scope global eth0\n'
                      printf '3: docker0    inet 172.17.0.1/16 scope global docker0\n4: wg0    inet 10.8.0.2/24 scope global wg0\n'
                      printf '5: tailscale0    inet 100.101.1.2/32 scope global tailscale0\n6: eth9    inet 203.0.113.7/24 scope global eth9\n'
+                     printf '8: proton0    inet 10.2.0.2/32 scope global proton0\n9: vpn7    inet 10.66.0.2/24 scope global vpn7\n'
+                     printf '10: ens9    inet 10.2.0.9/32 scope global ens9\n'
                      cat "$W/more-addrs" 2>/dev/null ;;
 esac
 EOF
 printf '#!/bin/sh\ncat "$W/listening" 2>/dev/null\n' >"$work/bin/ss"
+# A fake /sys/class/net: wired and Wi-Fi links are type 1 (Ethernet) with
+# BROADCAST (0x2) and no POINTOPOINT (0x10); VPN links are not.
+export BRIDGEKEEP_SYSFS_NET=$work/sysnet
+link() { mkdir -p "$work/sysnet/$1"; echo "$2" >"$work/sysnet/$1/type"; echo "$3" >"$work/sysnet/$1/flags"; }
+link eth0 1 0x1003; link eth1 1 0x1003; link eth9 1 0x1003; link ens9 1 0x1003
+link wg0 65534 0x1091; link proton0 65534 0x1091; link tailscale0 65534 0x10d1
+link vpn7 1 0x1003; : >"$work/sysnet/vpn7/tun_flags"   # a tap-style VPN under an unknown name
 chmod +x "$work/bin/docker" "$work/bin/ip" "$work/bin/ss"
 printf '%s\n' "$FP" >"$work/fp"
 echo 1 >"$work/label"   # the Bridge image has the relay
@@ -93,7 +102,7 @@ ma on || { bad "on failed"; cat "$work/err"; }
   && ok "status file: on, running, fingerprint" || { bad "status"; cat "$work/status/mail-apps.env"; }
 [[ $(stat -c %a "$work/status/mail-apps.env") == 640 && $(stat -c %a "$work/status") == 750 && $(head -n1 "$work/status/mail-apps-cert.pem") == "-----BEGIN CERTIFICATE-----" ]] \
   && ok "status folder 0750, file 0640, certificate published" || bad "status files"
-[[ $(st addresses) == 192.168.1.20 ]] && ok "only the home-network address is offered (not docker0, wg0, tailscale0 or a public one)" || bad "addresses: $(st addresses)"
+[[ $(st addresses) == 192.168.1.20 ]] && ok "only the home-network address is offered (not docker0, wg0, tailscale0, proton0, a /32, a tun/tap link or a public one)" || bad "addresses: $(st addresses)"
 [[ $(cat "$work/cred/bridge_password") == GEN-pw_123 && $(cat "$work/cred/bridge_username") == me@example.org ]] \
   && ok "host's saved sign-in copied for the portal's Show password" || bad "credential not seeded"
 grep -rq GEN-pw_123 "$work/status" "$work/err" "$work/docker.log" "$MOCK_CURL_LOG" && bad "password leaked" || ok "password not in status, logs or alert"
@@ -130,6 +139,8 @@ done
 [[ $(envv MAIL_APPS) == off ]] && ok "0.0.0.0, loopback, a public address and junk refused" || bad "junk address accepted"
 ma on 10.8.0.2 --portal && bad "portal could pick a VPN address" || true
 [[ $(envv MAIL_APPS) == off && $(st result) == refused:* ]] && ok "the portal can't pick a VPN address" || bad "VPN address from the portal"
+ma on 10.66.0.2 --portal && bad "portal could pick a tun/tap address" || true
+[[ $(envv MAIL_APPS) == off ]] && ok "a VPN link under an unknown name is refused (by link type)" || bad "tun/tap address from the portal"
 ma on 100.101.1.2 && [[ $(envv MAIL_APPS_ADDRESS) == 100.101.1.2 ]] && ok "a VPN address typed on the host is allowed" || bad "explicit Tailscale address"
 ma off
 # Two home networks: no guessing; the caller chooses.

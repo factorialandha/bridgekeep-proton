@@ -52,8 +52,10 @@ id='' portal=false
 # command all rewrite .env. Not the watch's own lock (fd 9, held by our parent).
 lock=/run/bridgekeep-mail-apps.lock
 [[ $(id -u) == 0 ]] || lock=${TMPDIR:-/tmp}/bridgekeep-mail-apps.$(id -u).lock
-exec 8>>"$lock"
-flock -w 600 8 || { say "another mail-apps run is still going"; exit 1; }
+take_lock() {
+  exec 8>>"$lock"
+  flock -w 600 8 || { say "another mail-apps run is still going"; exit 1; }
+}
 
 # --- status file ------------------------------------------------------------
 
@@ -76,13 +78,28 @@ last() { [[ -f $status_dir/mail-apps.env ]] || return 0; sed -n "s/^$1=//p" "$st
 is_ipv4() { [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] && (( BASH_REMATCH[1] < 256 && BASH_REMATCH[2] < 256 && BASH_REMATCH[3] < 256 && BASH_REMATCH[4] < 256 )); }
 is_private() { [[ $1 =~ ^10\. || $1 =~ ^192\.168\. || $1 =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]]; }
 is_cgnat() { [[ $1 =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]]; }
-# "IFACE ADDRESS" for every IPv4 address of this host.
-host_addrs() { { ip -4 -o addr show 2>/dev/null || true; } | awk '{sub(/\/.*/, "", $4); print $2, $4}'; }
-# Home-network candidates: private, not on a VPN, container or virtual bridge.
+# "IFACE ADDRESS PREFIX" for every IPv4 address of this host.
+host_addrs() { { ip -4 -o addr show 2>/dev/null || true; } | awk '{split($4, a, "/"); print $2, a[1], a[2]}'; }
+sysnet=${BRIDGEKEEP_SYSFS_NET:-/sys/class/net}
+# A real LAN link, whatever it's called: Ethernet type, not a tun device,
+# broadcast and not point-to-point. WireGuard and other VPNs (ProtonVPN's
+# proton0, NordVPN's nordlynx, ...) fail this.
+lan_link() {
+  local d=$sysnet/${1%%@*} t f
+  [[ -r $d/type && -r $d/flags && ! -e $d/tun_flags ]] || return 1
+  read -r t <"$d/type"; read -r f <"$d/flags"
+  [[ $t == 1 && $f =~ ^0x[0-9a-fA-F]+$ ]] || return 1
+  (( (f & 0x2) && !(f & 0x10) ))
+}
+# Home-network candidates: private, on a real LAN link, not a container or
+# virtual bridge, not a /31 or /32.
 candidates() {
-  local ifc a
-  while read -r ifc a; do
-    [[ $ifc =~ ^(lo|docker|br-|veth|virbr|wg|tun|tap|tailscale|zt|nebula|cni|flannel|cali|podman|lxc|vnet) ]] && continue
+  local ifc a len
+  while read -r ifc a len; do
+    [[ $ifc =~ ^(lo|docker|br-|veth|virbr|wg|tun|tap|tailscale|zt|nebula|cni|flannel|cali|podman|lxc|vnet|proton|nordlynx) ]] && continue
+    # A /31 or /32 is a point-to-point or VPN address, never a home network.
+    if ! [[ $len =~ ^[0-9]+$ ]] || (( len >= 31 )); then continue; fi
+    lan_link "$ifc" || continue
     if is_ipv4 "$a" && is_private "$a"; then printf '%s\n' "$a"; fi
   done < <(host_addrs) | sort -u -t. -k1,1n -k2,2n -k3,3n -k4,4n
 }
@@ -306,6 +323,7 @@ while (($#)); do
   esac
 done
 set -- "${args[@]}"
+[[ ${1:-} == status ]] || take_lock
 case ${1:-} in
   on)     cmd_on "${2:-}" ;;
   off)    cmd_off ;;
