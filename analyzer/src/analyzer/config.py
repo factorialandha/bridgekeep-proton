@@ -111,9 +111,7 @@ class Config:
         return read_secret(self.imap_password_file, "IMAP password or token")
 
 
-FOLDER_NAME = __import__("re").compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}")
-RESERVED_FOLDERS = {"inbox", "trash", "spam", "junk", "sent", "drafts", "all mail", "archive", "starred",
-                    "folders", "labels"}
+from .folders import FOLDER_NAME, RESERVED_FOLDERS  # noqa: E402 - one definition, shared with the portal
 
 
 def read_secret(path: str, what: str) -> str:

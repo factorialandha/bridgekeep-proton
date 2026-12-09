@@ -32,8 +32,13 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from .config import FOLDER_NAME, RESERVED_FOLDERS
 from .lists import shared_domain
+
+# Also used for the analyzer's own folders (config.py). This file imports only
+# lists.py, so the portal can vendor it and validate exactly the same way.
+FOLDER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}")
+RESERVED_FOLDERS = {"inbox", "trash", "spam", "junk", "sent", "drafts", "all mail", "archive", "starred",
+                    "folders", "labels"}
 
 FILE_NAME = "folder-rules.yaml"
 UNDO_FILE = "sort-undo.json"

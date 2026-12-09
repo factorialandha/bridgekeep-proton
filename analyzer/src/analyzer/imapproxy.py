@@ -651,6 +651,9 @@ class Session:
         if verb in LIVE_VERBS:
             return self._live(tag, verb, text)
         try:
+            if self.selected is not None and self.selected[0] != "INBOX" and verb in ("UID FETCH", "UID SEARCH"):
+                # An AI or sort folder is opened only to move mail back: never read what is in it.
+                raise Refused(f"{verb} in {self.selected[0]}")
             command = check_authenticated(text, self.cfg.folders)
         except Refused as e:
             self.send(tag + b" NO [CANNOT] not allowed by the analyzer proxy\r\n")

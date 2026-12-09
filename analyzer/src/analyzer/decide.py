@@ -138,13 +138,13 @@ def choose_folder(ex: Extracted, hits: ListHits, injections: list[Injection], d:
     if d.action != KEEP:
         return Sort(None, via, "", candidate)          # spam handling comes first; nothing to say
     if not verified:
-        return stay("sender not verified" if ex.from_count == 1 else "not exactly one sender")
+        return stay("sender not verified" if ex.from_count == 1 else "it has more than one From address")
     if ex.limits_hit:
         return stay("the message was too large to read fully")
     if injections:
         return stay("the message contains text aimed at AI filters")
     if ex.auth.failed:
-        return stay("DMARC failed")
+        return stay("the sender's domain didn't vouch for it (DMARC failed)")
     if hits.lookalike_of:
         return stay(f"the sender looks like protected {hits.lookalike_of}")
     if hits.protected:
@@ -155,7 +155,7 @@ def choose_folder(ex: Extracted, hits: ListHits, injections: list[Injection], d:
         return stay(f"the AI said {c.label}")
     if via == "model":
         if c.label not in ("legitimate", "promotional"):
-            return stay("the AI's label doesn't allow sorting")
+            return stay("the AI didn't class it as ordinary or promotional mail")
         if c.folder_confidence < candidate.min_confidence:
             return stay(f"the AI was {c.folder_confidence:.0%} sure, below this folder's {candidate.min_confidence:.0%}")
         if not candidate.allows_sender(addr, domain):

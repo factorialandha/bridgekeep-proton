@@ -264,8 +264,8 @@ class ShadowRunner:
         for rid, sig in now.items():
             if before.get(rid) != sig:
                 folder = sig.rpartition(":")[0]
-                alerts.send("folder_rule_on", f"the folder rule for {folder} is On"
-                            + (" with new wording" if rid in before else "")
+                alerts.send("folder_rule_on", f"folder rule {folder} "
+                            + ("edited while On" if rid in before else "switched On")
                             + "; in live mode matching new mail is moved there", self.cfg.alert_dir)
 
     # -- live mode ----------------------------------------------------
@@ -335,13 +335,20 @@ class ShadowRunner:
             return
         target = rule.mailbox
         day = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+        def capped(why: str) -> None:
+            self.store.db.execute("UPDATE decisions SET sort_state='held', sort_explain=? WHERE id=?",
+                                  (f"Stayed in Inbox: {why}.", result.record_id))
+            self.store.db.commit()
+
         if self.store.moves_today("sort") >= self.cfg.max_sorts_per_day:
+            capped(f"sorting reached its limit of {self.cfg.max_sorts_per_day} today")
             if self.store.get_state("alert:sort_cap") != day:
                 self.store.set_state("alert:sort_cap", day)
                 alerts.send("sort_cap", f"{self.cfg.max_sorts_per_day} sorts into your folders today; they stay "
                             "in Inbox until midnight UTC (change it on the portal's Folders page)", self.cfg.alert_dir)
             return
         if self.store.sorts_since(target, 3600) >= self.cfg.max_sorts_per_folder_hour:
+            capped(f"{rule.folder} reached its limit of {self.cfg.max_sorts_per_folder_hour} this hour")
             hour = time.strftime("%Y-%m-%dT%H", time.gmtime(self.clock()))
             if self.store.get_state(f"alert:sort_cap:{rule.id}") != hour:
                 self.store.set_state(f"alert:sort_cap:{rule.id}", hour)

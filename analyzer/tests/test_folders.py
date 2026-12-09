@@ -367,3 +367,11 @@ def test_proxy_moves_back_only_from_the_recorded_folder(live_proxy, fbridge):
     out = raw_session(port, LOGIN, b'a1 SELECT "Folders/Receipts"', f"a2 UID MOVE {new_uid} INBOX".encode(),
                       f"a3 UID MOVE {new_uid} INBOX".encode())
     assert b"a2 OK" in out and b"a3 NO" in out                      # the ledger entry is used up
+
+
+def test_proxy_never_reads_mail_in_sort_or_ai_folders(live_proxy, fbridge):
+    set_live(live_proxy.portal)
+    write_rules(live_proxy.portal, rule())
+    out = raw_session(live_proxy.server_address[1], LOGIN, b'a0 CREATE "Folders/Receipts"',
+                      b'a1 SELECT "Folders/Receipts"', b"a2 UID SEARCH ALL", b"a3 UID FETCH 1 (BODY.PEEK[])")
+    assert b"a1 OK" in out and b"a2 NO" in out and b"a3 NO" in out
