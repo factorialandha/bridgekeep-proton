@@ -38,7 +38,7 @@ export function AnalyzerLivePage() {
           <AlertDescription>This version of the analyzer can only log what it would do.</AlertDescription></Alert>
       ) : <>
         <Alert><Info /><AlertTitle>Only new mail moves</AlertTitle>
-          <AlertDescription>It goes into AI-Review and AI-Quarantine in Proton{data.folders_on?.length ? <>, and mail it judges fine can go into your folders with rules that are On: {data.folders_on.join(", ")}</> : null}. Nothing is deleted. Marking a message Not spam moves it back{data.folders_on?.length ? ", and Move back to Inbox on a Log entry undoes a sort" : ""}.</AlertDescription></Alert>
+          <AlertDescription>It goes into AI-Review and AI-Quarantine in Proton{data.folders_on?.length ? <>, and mail it judges fine can go into your folders with rules set to Move mail: {data.folders_on.join(", ")}</> : null}. Nothing is deleted. Marking a message Not spam moves it back{data.folders_on?.length ? ", and Move back to Inbox on a Log entry undoes a sort" : ""}.</AlertDescription></Alert>
 
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li>Nothing goes to Proton's Trash and nothing is deleted. In Bridgekeep, "Trash" means the AI-Quarantine folder. Nothing is marked read, and older mail (including a backfill) never moves.</li>

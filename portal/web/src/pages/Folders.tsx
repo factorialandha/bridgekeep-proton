@@ -14,13 +14,20 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Failed, Loading, PageHeader } from "./common"
 
-const STARTERS = [
-  { folder: "Receipts", describe: "Receipts, order confirmations and shipping updates from shops." },
+// Ready-made rules: plain wording, nothing about money or accounts (those need
+// "only these senders", see SENSITIVE), each starts in Log only like any rule.
+const READY = [
+  { folder: "Receipts", describe: "Receipts and order confirmations from shops and online services." },
+  { folder: "Shipping", describe: "Shipping and delivery updates: dispatched, tracking, out for delivery, delivered." },
   { folder: "Newsletters", describe: "Newsletters and mailing lists I signed up for." },
+  { folder: "Promotions", describe: "Sales, offers and marketing from shops and brands I've bought from." },
+  { folder: "Social", describe: "Notifications from social networks and community sites: likes, comments, follows, mentions." },
+  { folder: "Travel", describe: "Bookings and updates for flights, trains, hotels and rental cars." },
 ]
 const SENSITIVE = /\b(bank|banking|payment|payments|account|accounts|security|invoice|invoices|tax|taxes|money|finance|card|paypal)\b/i
 const n = (v: number) => v.toLocaleString()
@@ -38,7 +45,7 @@ export function FoldersPage() {
         lead="File mail the analyzer judges fine into your own Proton folders. Describe in plain words what goes in each one. Spam handling always comes first." />
 
       {anyOn && data.mode === "shadow" && (
-        <Alert><Info /><AlertTitle>Rules that are On wait for live mode</AlertTitle>
+        <Alert><Info /><AlertTitle>Rules set to Move mail wait for live mode</AlertTitle>
           <AlertDescription>The analyzer is in shadow mode, so they only log what they would sort. <Link to="/analyzer" className="text-primary hover:underline">Analyzer</Link></AlertDescription></Alert>
       )}
       {data.problems.length > 0 && (
@@ -54,17 +61,54 @@ export function FoldersPage() {
         </p>
       )}
 
-      {data.rules.length === 0 && <AddCard data={data} onDone={reload} />}
+      {data.rules.length === 0 && <ReadyCard data={data} onDone={reload} />}
 
       {data.rules.map((r) => <RuleCard key={r.id} rule={r} data={data} onChange={reload} />)}
 
-      {data.rules.length > 0 && <AddCard data={data} onDone={reload} />}
+      {data.rules.length > 0 && <ReadyCard data={data} onDone={reload} />}
+      <AddCard data={data} onDone={reload} />
 
       <LimitsCard data={data} onDone={reload} />
       <p className="text-sm text-muted-foreground">
-        Folder names and descriptions are sent to your AI vendor with each message it checks. Switching a rule On, editing one that's On, deleting one and changing limits ask for your password if you haven't confirmed it in the last 5 minutes.
+        Folder names and descriptions are sent to your AI vendor with each message it checks. Setting a rule to Move mail, editing one that moves mail, deleting one and changing limits ask for your password if you haven't confirmed it in the last 5 minutes.
       </p>
     </div>
+  )
+}
+
+function ReadyCard({ data, onDone }: { data: FoldersData; onDone: () => void }) {
+  const [err, setErr] = useState("")
+  const [busy, setBusy] = useState("")
+  const ready = READY.filter((x) => !data.rules.some((r) => r.folder.toLowerCase() === x.folder.toLowerCase()))
+  if (ready.length === 0) return null
+  const full = data.rules.length >= data.max_rules
+  const enable = (x: (typeof READY)[number]) => {
+    setErr(""); setBusy(x.folder)
+    api.post("/api/folders/add", { folder: x.folder, describe: x.describe }).then(onDone, (e: ApiError) => setErr(e.message)).finally(() => setBusy(""))
+  }
+  return (
+    <Card className="gap-4">
+      <CardHeader>
+        <CardTitle className="flex items-baseline gap-2">Ready-made rules
+          <span className="text-sm font-normal text-muted-foreground tabular-nums">{data.rules.length} of {data.max_rules} in use</span></CardTitle>
+        <CardDescription>Switch one on to start it in Log only: it shows in the Log what it would sort, and nothing moves. You can change the wording afterwards.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="divide-y">
+          {ready.map((x) => (
+            <li key={x.folder} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+              <div className="min-w-0">
+                <Label htmlFor={`ready-${x.folder}`} className="font-medium">{x.folder}</Label>
+                <p className="text-sm text-muted-foreground">{x.describe}</p>
+              </div>
+              <Switch id={`ready-${x.folder}`} checked={busy === x.folder} onCheckedChange={(v) => v && enable(x)}
+                disabled={!data.writable || full || busy !== ""} aria-describedby={err ? "ready-err" : undefined} />
+            </li>
+          ))}
+        </ul>
+        {err && <p id="ready-err" role="alert" className="mt-3 text-sm text-destructive">{err}</p>}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -79,26 +123,15 @@ function AddCard({ data, onDone }: { data: FoldersData; onDone: () => void }) {
     api.post("/api/folders/add", { folder: f.trim(), describe: d.trim() }).then(
       () => { setFolder(""); setDescribe(""); onDone() }, (x: ApiError) => setErr(x.message)).finally(() => setBusy(false))
   }
-  const starters = STARTERS.filter((s) => !data.rules.some((r) => r.folder.toLowerCase() === s.folder.toLowerCase()))
 
   return (
     <Card className="gap-4">
       <CardHeader>
-        <CardTitle className="flex items-baseline gap-2">Add a folder
+        <CardTitle className="flex items-baseline gap-2">Make your own rule
           <span className="text-sm font-normal text-muted-foreground tabular-nums">{data.rules.length} of {data.max_rules} folders</span></CardTitle>
-        <CardDescription>New rules start in Log only, which shows what it would sort in the Log, and nothing moves. Switch a rule On when the Log looks right.</CardDescription>
+        <CardDescription>Name a folder and say in plain words what goes in it. Like the ready-made rules, it starts in Log only.</CardDescription>
       </CardHeader>
       <CardContent>
-        {data.rules.length === 0 && starters.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted-foreground">Start with:</span>
-            {starters.map((s) => (
-              <Button key={s.folder} variant="outline" size="sm" disabled={!data.writable || busy} onClick={() => add(s.folder, s.describe)}>
-                <Plus /> {s.folder}
-              </Button>
-            ))}
-          </div>
-        )}
         <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); add(folder, describe) }}>
           <div className="grid gap-1.5">
             <Label htmlFor="nf-folder">Folder</Label>
@@ -112,7 +145,7 @@ function AddCard({ data, onDone }: { data: FoldersData; onDone: () => void }) {
               placeholder="e.g. Receipts, order confirmations and shipping updates from shops." />
           </div>
           {err && <p id="nf-err" role="alert" className="text-sm text-destructive">{err}</p>}
-          <Button type="submit" className="w-fit" disabled={!data.writable || busy || full}><Plus /> Add folder</Button>
+          <Button type="submit" className="w-fit" disabled={!data.writable || busy || full}><Plus /> Add rule</Button>
           {full && <p className="text-sm text-muted-foreground">That's the most folders a rule set can have.</p>}
         </form>
       </CardContent>
@@ -122,8 +155,8 @@ function AddCard({ data, onDone }: { data: FoldersData; onDone: () => void }) {
 
 function stateNote(r: FolderRule, data: FoldersData): string {
   if (r.state !== "on") return ""
-  if (data.paused) return "On, paused"
-  if (data.mode === "shadow") return "On, waits for live mode"
+  if (data.paused) return "Moving paused"
+  if (data.mode === "shadow") return "Moves mail once live mode is on"
   return ""
 }
 
@@ -168,11 +201,18 @@ function RuleCard({ rule: r, data, onChange }: { rule: FolderRule; data: Folders
           <CardTitle className="flex flex-wrap items-center gap-2 break-all"><FolderInput className="size-4 text-muted-foreground" aria-hidden="true" /> {r.folder}</CardTitle>
           {note && <Badge variant="outline" className="mt-1.5">{note}</Badge>}
         </div>
-        <ToggleGroup type="single" variant="outline" value={r.state} onValueChange={setState} aria-label={`${r.folder}: Off, Log only or On`} disabled={!data.writable}>
-          <ToggleGroupItem value="off" className="px-3">Off</ToggleGroupItem>
-          <ToggleGroupItem value="log" className="px-3">Log only</ToggleGroupItem>
-          <ToggleGroupItem value="on" className="px-3">On</ToggleGroupItem>
-        </ToggleGroup>
+        <div className="flex flex-wrap items-center gap-3">
+          {r.state !== "off" && (
+            <ToggleGroup type="single" variant="outline" size="sm" value={r.state} onValueChange={setState} aria-label={`${r.folder}: Log only or Move mail`} disabled={!data.writable}>
+              <ToggleGroupItem value="log" className="px-3">Log only</ToggleGroupItem>
+              <ToggleGroupItem value="on" className="px-3">Move mail</ToggleGroupItem>
+            </ToggleGroup>
+          )}
+          <div className="flex items-center gap-2">
+            <Switch id={`${id}-on`} checked={r.state !== "off"} onCheckedChange={(v) => setState(v ? "log" : "off")} disabled={!data.writable} />
+            <Label htmlFor={`${id}-on`} className="w-7">{r.state !== "off" ? "On" : "Off"}</Label>
+          </div>
+        </div>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-1.5">
@@ -242,7 +282,7 @@ function OnDialog({ rule: r, open, setOpen, onDone }: { rule: FolderRule; open: 
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setErr("") }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Sort mail into {r.folder}?</DialogTitle>
+          <DialogTitle>Move mail into {r.folder}?</DialogTitle>
           <DialogDescription>
             In live mode, new mail that matches this rule moves into {r.folder} in Proton. Only mail that arrives from now on, and only mail the analyzer judged fine. Nothing is deleted, and you can move any message back from the Log. You get a Discord alert.
           </DialogDescription>
@@ -252,7 +292,7 @@ function OnDialog({ rule: r, open, setOpen, onDone }: { rule: FolderRule; open: 
         <DialogFooter>
           <DialogClose asChild><Button variant="ghost">Cancel</Button></DialogClose>
           <Button onClick={() => api.post("/api/folders/state", { id: r.id, state: "on", confirm: true }).then(
-            () => { setOpen(false); onDone() }, (x: ApiError) => setErr(x.message))}>Turn on</Button>
+            () => { setOpen(false); onDone() }, (x: ApiError) => setErr(x.message))}>Move mail</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

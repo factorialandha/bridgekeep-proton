@@ -73,7 +73,7 @@ From then on:
 - At most 200 moves a day by default (portal: **Analyzer > Advanced**). After
   that it only logs until midnight UTC, and you get one alert.
 - Answering "not spam" on a moved message moves it back to the inbox.
-- If you have **folder rules** switched On, mail the analyzer keeps can also
+- If you have **folder rules** set to Move mail, mail the analyzer keeps can also
   move into those folders (next section).
 
 To go back to shadow mode, use the portal's **Analyzer** page, press Pause, or
@@ -90,9 +90,11 @@ folders fits, and in live mode the message is moved there.
 - Only mail already judged fine is sorted, only from DMARC-verified senders,
   and never mail from a protected sender, with a protected subject word, or
   with text aimed at AI filters. Spam handling always comes first.
+- Pick ready-made rules (Receipts, Shipping, Newsletters, Promotions, Social,
+  Travel) or write your own, and switch each on or off.
 - Every rule starts in **Log only**: the Log shows "would sort into ...", and
-  nothing moves until you switch it **On** (password again, and a Discord
-  alert).
+  nothing moves until you set it to **Move mail** (password again, and a
+  Discord alert).
 - Only your listed folders, never Inbox, Trash, Spam, Sent or the AI
   folders. Up to 20 rules.
 - At most 300 sorts a day, and 30 into one folder within an hour, by default.
@@ -157,7 +159,7 @@ newsletters where it's safe. See [portal.md](portal.md#unsubscribe).
 
 The vendor you choose receives the extracted fields above for each new
 message, and for older mail you confirm, plus the names and descriptions of
-your folder rules that are Log only or On. Check your plan's data-use terms.
+your folder rules that are switched on. Check your plan's data-use terms.
 Google's free Gemini tier and some OpenAI settings may use API data to improve
 their products, so use a paid plan with data sharing off, or zero retention. A
 local model keeps everything at home. Over plain `http` (allowed only to an

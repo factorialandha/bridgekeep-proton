@@ -265,7 +265,7 @@ class ShadowRunner:
             if before.get(rid) != sig:
                 folder = sig.rpartition(":")[0]
                 alerts.send("folder_rule_on", f"folder rule {folder} "
-                            + ("edited while On" if rid in before else "switched On")
+                            + ("edited while set to Move mail" if rid in before else "set to Move mail")
                             + "; in live mode matching new mail is moved there", self.cfg.alert_dir)
 
     # -- live mode ----------------------------------------------------

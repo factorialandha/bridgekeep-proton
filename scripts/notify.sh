@@ -26,7 +26,7 @@
 #   mail_apps_changed  mail apps on the network: on, off, failed, or their password shown
 #   imap_refused     in live mode, the IMAP proxy refused an analyzer command (a bug or tampering)
 #   sort_cap         folder rules reached a daily or per-folder hourly limit; mail stays in Inbox
-#   folder_rule_on   a folder rule was switched On (or edited while On)
+#   folder_rule_on   a folder rule was set to Move mail (or edited while moving mail)
 #   test             a test message
 #   daily_digest     the daily digest: counts only, and a link to the portal's Review page
 #
