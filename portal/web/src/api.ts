@@ -71,6 +71,16 @@ export type LogRow = {
   moved_back: boolean
   why: string
   verdict: "" | "keep" | "trash"
+  /** Folder rules: where it was (or would be) sorted, or why it stayed in Inbox. */
+  sort?: LogSort | null
+}
+
+export type LogSort = {
+  folder: string
+  state: "sorted" | "would" | "held"
+  explain: string
+  moved_back: boolean
+  can_move_back: boolean
 }
 
 export type LogEntry = LogRow & {
@@ -136,6 +146,8 @@ export type LogData = {
   rows: LogRow[]
   card: { seen: number; quarantine: number; review: number; protected: number; answered: number } | null
   filters: { key: string; label: string }[]
+  /** Folder-rule folders, for the folder filter. */
+  folders?: string[]
   older: string | null
   /** Set (with empty data) when the analyzer's database can't be read yet. */
   unavailable?: string
@@ -203,10 +215,37 @@ export interface VendorReview { fields: VendorFields; label: string; disclosure:
 export interface LiveData {
   available: boolean
   paused: boolean
+  /** Folders of folder rules that are On: live mode also moves mail there. */
+  folders_on?: string[]
   live: {
     shadow_since?: number | null; would_review?: number | null; would_quarantine?: number | null; move_cap?: number | null
     agreement?: { corrections?: number; model_agreed?: number; said_spam_was_fine?: number; missed_spam?: number } | null
   }
+}
+
+export type FolderRule = {
+  id: string
+  folder: string
+  describe: string
+  state: "off" | "log" | "on"
+  since: number
+  /** Whole percent, 50 to 100. */
+  min_confidence: number
+  only_senders: string[]
+  always_senders: string[]
+  stats: { would: number; sorted: number; moved_back: number }
+}
+
+export type FoldersData = {
+  rules: FolderRule[]
+  problems: string[]
+  max_rules: number
+  mode: "shadow" | "live"
+  paused: boolean
+  limits: { per_day: number; per_folder_hour: number }
+  sorted_today: number
+  undo: { ts: number; moved: number; failed: number; folder: string } | null
+  writable: boolean
 }
 
 export interface UnsubscribeResult { result: "done" | "refused" | "failed"; detail: string; host: string }

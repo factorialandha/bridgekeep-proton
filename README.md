@@ -69,8 +69,9 @@ at your own risk with respect to Proton's terms of service.
   network.
 - Starts in **log-only mode**: it records what it would do and moves nothing.
   When you're happy, switch to **live mode** in the portal, which moves
-  flagged mail to `AI-Review` or `AI-Quarantine` folders. It never deletes
-  mail and never moves it to Trash.
+  flagged mail to `AI-Review` or `AI-Quarantine` folders, and, if you add
+  **folder rules**, files mail it judged fine into your own folders. It never
+  deletes mail and never moves it to Trash.
 - Your own lists come first: senders you protect are never quarantined, and
   senders you block are flagged without asking the AI.
 - Learns from your corrections ("not spam" / "spam") in the portal.
@@ -240,8 +241,9 @@ Each new message goes through these steps:
    subject (such as a password reset or a sign-in code) is never quarantined.
 5. The decision is logged. In live mode, the message is moved.
 
-Only those extracted fields are sent to the AI vendor, never the full
-message or attachments. Check your vendor's data-use terms, and prefer a paid
+Only those extracted fields are sent to the AI vendor, plus the names and
+descriptions of any folder rules you've written, never the full message or
+attachments. Check your vendor's data-use terms, and prefer a paid
 plan with data sharing off or zero retention. A local model keeps everything
 at home.
 
@@ -294,7 +296,8 @@ Details: [docs/alerts.md](docs/alerts.md).
 
 - **There is no Bridgekeep server.** Your mail stays on your machine, except
   the extracted fields of each new message (sender, subject, link domains and
-  up to 3,000 characters of visible text) sent to the AI vendor you chose, or
+  up to 3,000 characters of visible text, plus your folder rules' names and
+  descriptions) sent to the AI vendor you chose, or
   nothing at all with a local model or no AI. The connections that carry mail
   or secrets are Bridge to Proton, the analyzer to that one AI vendor (through
   a proxy that allows only that host), the unsubscribe service when you press
@@ -307,7 +310,7 @@ Details: [docs/alerts.md](docs/alerts.md).
   its own user, a read-only filesystem and no capabilities. The analyzer never
   holds the Bridge password: it reads mail through a proxy that allows only a
   short list of read commands (and, in live mode, moves between the inbox and
-  the two AI folders).
+  the two AI folders or the folders your rules name).
 - **Secrets live outside the code folder**, in `/etc/bridgekeep/secrets` (or
   your TrueNAS dataset), readable only by root and the one container that
   needs each one.

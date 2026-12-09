@@ -1,4 +1,4 @@
-import { ChevronRight, History, Mail, ScrollText, Settings, Smartphone, Sparkles } from "lucide-react"
+import { ChevronRight, FolderInput, History, Mail, ScrollText, Settings, Smartphone, Sparkles } from "lucide-react"
 import { Link } from "react-router"
 import { Card } from "@/components/ui/card"
 import { PageHeader } from "./common"
@@ -7,6 +7,7 @@ const ITEMS = [
   { to: "/proton", spa: true, icon: Mail, label: "Proton account", sub: "Sign Bridge in to Proton, or sign it out" },
   { to: "/mail-apps", spa: true, icon: Smartphone, label: "Mail apps", sub: "Use your phone's or computer's mail app at home" },
   { to: "/analyzer", spa: true, icon: Sparkles, label: "Analyzer", sub: "AI vendor, budget, how strict it is" },
+  { to: "/folders", spa: true, icon: FolderInput, label: "Folders", sub: "Sort mail into your own folders, by rules you write" },
   { to: "/backfill", spa: true, icon: History, label: "Older mail", sub: "Analyze mail from before setup, after a cost estimate" },
   { to: "/settings", spa: true, icon: Settings, label: "Settings", sub: "Password, authenticator, alerts, network access" },
   { to: "/audit", spa: true, icon: ScrollText, label: "Audit log", sub: "Every change made in the portal" },

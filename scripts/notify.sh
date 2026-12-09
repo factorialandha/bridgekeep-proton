@@ -25,6 +25,8 @@
 #   move_cap         live mode reached its daily limit of moves; log only until tomorrow
 #   mail_apps_changed  mail apps on the network: on, off, failed, or their password shown
 #   imap_refused     in live mode, the IMAP proxy refused an analyzer command (a bug or tampering)
+#   sort_cap         folder rules reached a daily or per-folder hourly limit; mail stays in Inbox
+#   folder_rule_on   a folder rule was switched On (or edited while On)
 #   test             a test message
 #   daily_digest     the daily digest: counts only, and a link to the portal's Review page
 #
@@ -89,6 +91,8 @@ message() { # EVENT DETAIL -> the text, or nothing for an unknown event
     analyzer_mode_changed) echo "The analyzer's mode changed${d:+: $d}. If you didn't do this, switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
     move_cap)         echo "The analyzer reached its daily limit of mail moves${d:+ ($d)}, so it only logs until tomorrow. Change the limit on the portal's Analyzer page." ;;
     imap_refused)     echo "The analyzer tried something its mail proxy doesn't allow${d:+ ($d)}. That means a bug or tampering. Switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
+    sort_cap)         echo "Folder sorting reached a limit${d:+: $d}. Mail stays in Inbox meanwhile. Check the portal's Folders page." ;;
+    folder_rule_on)   echo "Folder rule changed${d:+: $d}. If you didn't do this, set it to Off on the portal's Folders page." ;;
     mail_apps_changed) case $2 in   # fixed sentences only: on | off | failed | shown
         on)     echo "Mail apps on your home network are on: devices at home can now reach your mail with Bridge's password. If you didn't do this, turn them off on the portal's Mail apps page." ;;
         off)    echo "Mail apps on your home network are off." ;;
@@ -99,11 +103,12 @@ message() { # EVENT DETAIL -> the text, or nothing for an unknown event
     test)             echo "Test message: Bridgekeep alerts reach this channel." ;;
   esac
 }
-remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; daily_digest|test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|mail_apps_changed) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
+remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; daily_digest|test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|folder_rule_on|mail_apps_changed) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
 allowed_from() { # SPOOL_NAME EVENT
   case $1:$2 in
     analyzer:budget_cap|analyzer:login_expired|analyzer:health_failed|analyzer:health_recovered) return 0 ;;
     analyzer:analyzer_mode_changed|analyzer:move_cap|analyzer:imap_refused) return 0 ;;
+    analyzer:sort_cap|analyzer:folder_rule_on) return 0 ;;
     portal:login_expired|portal:update_waiting) return 0 ;;
   esac
   return 1

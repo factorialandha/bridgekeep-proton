@@ -29,6 +29,8 @@ KEYS: dict[str, tuple[str, type, float, float]] = {
     "limits.max_per_day": ("max_per_day", int, 1, 100_000),
     "imap.poll_seconds": ("poll_seconds", int, 15, 3600),
     "limits.max_moves_per_day": ("max_moves_per_day", int, 0, 5000),
+    "limits.max_sorts_per_day": ("max_sorts_per_day", int, 0, 5000),
+    "limits.max_sorts_per_folder_hour": ("max_sorts_per_folder_hour", int, 1, 500),
 }
 FIELDS = tuple(f for f, *_ in KEYS.values())
 

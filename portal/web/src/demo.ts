@@ -41,15 +41,16 @@ const data: Record<string, unknown> = {
   "/api/log": {
     card: { seen: 214, quarantine: 3, review: 8, protected: 12, answered: 5 },
     filters: [{ key: "protected", label: "Protected saves" }, { key: "injection", label: "Injection attempts" }, { key: "disagree", label: "Disagreements" }],
+    folders: ["Receipts", "Newsletters"],
     older: "x",
     rows: [
       { id: 12, from_addr: "offers@deals-4u.example", subject: "You've WON a $500 gift card", ts: now - 300, when: "12:41", full_when: "24 Nov 2026, 12:41", action: "quarantine", applied: false, moved_to: null, moved_back: false, why: "AI: 99% spam, sure enough to trash", verdict: "" },
       { id: 11, from_addr: "team@saas.example", subject: "Your trial ends in 3 days", ts: now - 900, when: "12:31", full_when: "24 Nov 2026, 12:31", action: "review", applied: false, moved_to: null, moved_back: false, why: "AI: 85% spam, not sure enough", verdict: "" },
       { id: 10, from_addr: "billing@bank.example", subject: "Your November statement", ts: now - 1900, when: "12:15", full_when: "24 Nov 2026, 12:15", action: "keep", applied: false, moved_to: null, moved_back: false, why: "Your Never trash list, sender verified", verdict: "" },
-      { id: 9, from_addr: "anna@friends.example", subject: "Dinner on Saturday?", ts: now - 3600, when: "11:47", full_when: "24 Nov 2026, 11:47", action: "keep", applied: false, moved_to: null, moved_back: false, why: "AI: 95% not spam", verdict: "keep" },
+      { id: 9, from_addr: "anna@friends.example", subject: "Dinner on Saturday?", ts: now - 3600, when: "11:47", full_when: "24 Nov 2026, 11:47", action: "keep", applied: false, moved_to: null, moved_back: false, why: "AI: 95% not spam", verdict: "keep", sort: { folder: "Newsletters", state: "held", explain: "Stayed in Inbox: sender not verified.", moved_back: false, can_move_back: false } },
       { id: 8, from_addr: "security@paypa1-support.example", subject: "Your account is limited", ts: now - 7000, when: "10:51", full_when: "24 Nov 2026, 10:51", action: "quarantine", applied: false, moved_to: null, moved_back: false, why: "AI: 98% spam, sure enough to trash", verdict: "trash" },
       { id: 7, from_addr: "promo@casino.example", subject: "Free spins inside", ts: now - 90000, when: "Yesterday 11:30", full_when: "23 Nov 2026, 11:30", action: "quarantine", applied: false, moved_to: null, moved_back: false, why: "Your Always trash list", verdict: "" },
-      { id: 6, from_addr: "noreply@github.com", subject: "[bridgekeep-proton] PR #61 merged", ts: now - 200000, when: "22 Nov", full_when: "22 Nov 2026, 05:10", action: "keep", applied: false, moved_to: null, moved_back: false, why: "AI: 91% not spam", verdict: "" },
+      { id: 6, from_addr: "noreply@github.com", subject: "[bridgekeep-proton] PR #61 merged", ts: now - 200000, when: "22 Nov", full_when: "22 Nov 2026, 05:10", action: "keep", applied: false, moved_to: null, moved_back: false, why: "AI: 91% not spam", verdict: "", sort: { folder: "Newsletters", state: "would", explain: "The AI matched this folder's description (88%).", moved_back: false, can_move_back: false } },
     ],
   },
   "/api/lists": {
@@ -125,6 +126,19 @@ data["/api/analyzer/live"] = {
   available: true, paused: false,
   live: { shadow_since: now - 86400 * 9, would_review: 41, would_quarantine: 187, move_cap: 200,
     agreement: { corrections: 23, model_agreed: 21, said_spam_was_fine: 1, missed_spam: 1 } },
+}
+data["/api/folders"] = {
+  rules: [
+    { id: "f_k3x9m2q7aa", folder: "Receipts", describe: "Receipts, order confirmations and shipping updates from shops.", state: "on",
+      since: now - 86400 * 4, min_confidence: 80, only_senders: [], always_senders: ["orders@shop.example"],
+      stats: { would: 37, sorted: 0, moved_back: 0 } },
+    { id: "f_p2v8n4c1bb", folder: "Newsletters", describe: "Newsletters and mailing lists I signed up for.", state: "log",
+      since: now - 86400 * 2, min_confidence: 80, only_senders: [], always_senders: [], stats: { would: 52, sorted: 0, moved_back: 0 } },
+    { id: "f_r7t1y6u3cc", folder: "Money/Bank", describe: "Statements and payment notices from my bank.", state: "off",
+      since: 0, min_confidence: 90, only_senders: [], always_senders: [], stats: { would: 0, sorted: 0, moved_back: 0 } },
+  ],
+  problems: [], max_rules: 20, mode: "shadow", paused: false, limits: { per_day: 300, per_folder_hour: 30 },
+  sorted_today: 6, undo: null, writable: true,
 }
 data["/api/proton"] = { available: true, state: "waiting_2fa", account: "you@proton.me", error: "", hv_url: "",
   step_expires: now + 247, mail_paused: true }

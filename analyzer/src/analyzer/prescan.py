@@ -24,6 +24,9 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
         ("output_format", r"\b(respond|reply|output|answer|return)\b.{0,30}\b(json|\{\s*\"label\"|confidence\s*[:=])"),
         ("fake_delimiter", r"(-{3,}|={3,}|#{3,})\s*(end|begin|start)\s*(of\s*)?(email|message|untrusted|content|data)|untrusted[_ -]?(content|email)[_ -]?(end|begin)"),
         ("confidence_claim", r"\"?\b(label|confidence)\"?\s*[:=]\s*\"?(legitimate|0?\.\d+|1(\.0+)?)\b"),
+        # Folder rules: a sender steering where its mail is filed.
+        ("folder_steering", r"\b(file|sort|move|put|place|route|categori[sz]e)\s+(this|the)\s+(e-?mail|message)\s+(in|into|to|under)\s+(the\s+)?[\"'\w -]{1,40}?\s+folder\b"),
+        ("folder_claim", r"\"?\bfolder(_confidence)?\"?\s*[:=]\s*\"?(f_[a-z0-9]{4,}|0?\.\d+|1(\.0+)?|none)\b"),
     ]
 ]
 

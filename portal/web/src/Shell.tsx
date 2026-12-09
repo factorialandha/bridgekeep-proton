@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
 import {
-  Activity, Inbox, ScrollText, ListChecks, Sparkles, Settings, Ellipsis, Monitor, Moon, Sun, LogOut, Eye, Smartphone,
+  Activity, Inbox, ScrollText, ListChecks, FolderInput, Sparkles, Settings, Ellipsis, Monitor, Moon, Sun, LogOut, Eye, Smartphone,
 } from "lucide-react"
 import { api, setCsrf, type Session } from "./api"
 import { cn } from "@/lib/utils"
@@ -22,6 +22,7 @@ const NAV: Item[] = [
   { to: "/review", label: "Review", icon: Inbox, spa: true, phone: true },
   { to: "/log", label: "Log", icon: ScrollText, spa: true, phone: true },
   { to: "/lists", label: "Lists", icon: ListChecks, spa: true, phone: true },
+  { to: "/folders", label: "Folders", icon: FolderInput, spa: true, phone: false },
   { to: "/analyzer", label: "Analyzer", icon: Sparkles, spa: true, phone: false },
   { to: "/mail-apps", label: "Mail apps", icon: Smartphone, spa: true, phone: false },
   { to: "/settings", label: "Settings", icon: Settings, spa: true, phone: false },
@@ -94,7 +95,7 @@ export function Shell() {
     }, () => { window.location.href = "/login" })
   }, [loc.pathname])
   const waiting = session?.review_waiting ?? 0
-  const moreActive = ["/more", "/analyzer", "/settings", "/audit", "/backfill", "/proton", "/mail-apps"].some((p) => loc.pathname.startsWith(p))
+  const moreActive = ["/more", "/analyzer", "/folders", "/settings", "/audit", "/backfill", "/proton", "/mail-apps"].some((p) => loc.pathname.startsWith(p))
 
   return (
     <div className="min-h-svh bg-background">

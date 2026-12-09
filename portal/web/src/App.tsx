@@ -8,6 +8,7 @@ import { AnalyzerPage } from "./pages/Analyzer"
 import { MorePage } from "./pages/More"
 import { LogPage } from "./pages/Log"
 import { ListsPage } from "./pages/Lists"
+import { FoldersPage } from "./pages/Folders"
 import { SettingsPage } from "./pages/Settings"
 import { AuditPage } from "./pages/Audit"
 import { AnalyzerVendorPage } from "./pages/AnalyzerVendor"
@@ -24,6 +25,7 @@ export function App() {
         <Route path="log" element={<LogPage />} />
         <Route path="log/entry" element={<LogEntryPage />} />
         <Route path="lists" element={<ListsPage />} />
+        <Route path="folders" element={<FoldersPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="audit" element={<AuditPage />} />
         <Route path="analyzer" element={<AnalyzerPage />} />

@@ -245,7 +245,8 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
     def live(req: Request) -> Response:
         h = health()
         return json_response(200, {"available": bool(h.get("live_available")), "live": h.get("live") or {},
-                                   "paused": cfg.paused()})
+                                   "paused": cfg.paused(),
+                                   "folders_on": [r.folder for r in folder_rules_or_none() if r.state == "on"]})
 
     @app.route("POST", "/api/analyzer/mode")
     @api_admin
@@ -378,6 +379,205 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
 
     # --- log ----------------------------------------------------------------
 
+    def sort_info(r) -> dict | None:
+        """Folder rules on a log row: where it went or would go, or why it stayed."""
+        if not r.get("sort_folder"):
+            return None
+        state = r.get("sort_state") or ""
+        shown = "sorted" if r.get("sorted") else ("held" if state == "held" else "would")
+        return {"folder": r["sort_folder"], "state": shown, "explain": r.get("sort_explain") or "",
+                "moved_back": bool(r.get("moved_back")) and bool(r.get("sorted")),
+                "can_move_back": bool(r.get("sorted")) and not r.get("moved_back")}
+
+    def folder_rules_or_none():
+        try:
+            return cfg.folder_rules().rules
+        except Exception:  # noqa: BLE001 - the Log must load even with a bad rules file
+            return ()
+
+    @app.route("POST", "/api/log/move-back")
+    @api_admin
+    def move_back(req: Request) -> Response:
+        """Move one message a folder rule sorted back to Inbox (the safe direction: no step-up)."""
+        rid = body(req).get("id")
+        if isinstance(rid, bool) or not isinstance(rid, int) or not 0 < rid < 10 ** 18:
+            return api_error(400, "That isn't a log entry.")
+        try:
+            got = ctx.log_entry(rid)
+        except analyzer_db.Unavailable:
+            return api_error(503, "The mail log can't be read right now. Check the Status page.")
+        if got is None:
+            return api_error(404, "That message isn't in the log any more.")
+        r = got[0]
+        info = sort_info(r)
+        if not info or not info["can_move_back"]:
+            return api_error(409, "This message wasn't sorted into a folder, or it's already back.")
+        try:
+            cfg.append_feedback(r["key"], "inbox")
+        except ConfigError as e:
+            return api_error(500, str(e))
+        db.audit("folder rules: move back to Inbox", target=f"decision {rid}: {info['folder']}", ip=req.ip)
+        return json_response(200, {"ok": True, "folder": info["folder"]})
+
+    # --- folder rules ---------------------------------------------------------
+    # Off and Log only move nothing: signed in is enough. Switching On, editing
+    # an On rule, deleting, bulk move-back and the limits need step-up.
+
+    def rule_out(r, stats: dict) -> dict:
+        return {"id": r.id, "folder": r.folder, "describe": r.describe, "state": r.state, "since": r.since,
+                "min_confidence": round(r.min_confidence * 100), "only_senders": [str(x) for x in r.only_senders],
+                "always_senders": [str(x) for x in r.always_senders],
+                "stats": stats.get(r.id, {"would": 0, "sorted": 0, "moved_back": 0})}
+
+    def stepped_up(req: Request) -> bool:
+        return time.time() - req.session.reauth_at <= s.reauth_window
+
+    def rule_id(b: dict) -> str:
+        v = b.get("id")
+        return v if isinstance(v, str) and 0 < len(v) <= 20 else ""
+
+    @app.route("GET", "/api/folders")
+    @api_admin
+    def folders_get(req: Request) -> Response:
+        h = health()
+        rules = cfg.folder_rules()
+        f = h.get("folders") or {}
+        try:
+            current = cfg.settings()
+        except ConfigError:
+            current = {k: v[3] for k, v in SETTINGS.items()}
+        return json_response(200, {
+            "rules": [rule_out(r, f.get("stats", {})) for r in rules.rules],
+            "problems": rules.problems + [p for p in f.get("problems", []) if p not in rules.problems],
+            "max_rules": 20, "mode": h.get("mode", "shadow"), "paused": cfg.paused(),
+            "limits": {"per_day": current["limits.max_sorts_per_day"],
+                       "per_folder_hour": current["limits.max_sorts_per_folder_hour"]},
+            "sorted_today": f.get("sorted_today", 0), "undo": f.get("undo"), "writable": cfg.writable(),
+        })
+
+    @app.route("POST", "/api/folders/add")
+    @api_admin
+    def folders_add(req: Request) -> Response:
+        b = body(req)
+        folder, describe = b.get("folder"), b.get("describe")
+        if not isinstance(folder, str) or not isinstance(describe, str):
+            return api_error(400, "Give the folder a name and a description.")
+        try:
+            r = cfg.add_rule(folder[:200], describe[:1000])
+        except ConfigError as e:
+            return api_error(400, str(e))
+        db.audit("folder rules: added (log only)", target=r["folder"], ip=req.ip)
+        return json_response(200, {"ok": True, "id": r["id"]})
+
+    def senders(v) -> list[str] | None:
+        if not isinstance(v, list) or len(v) > 50 or not all(isinstance(x, str) and len(x) <= 254 for x in v):
+            return None
+        return [x.strip() for x in v if x.strip()]
+
+    @app.route("POST", "/api/folders/update")
+    @api_admin
+    def folders_update(req: Request) -> Response:
+        b = body(req)
+        rid, describe, conf = rule_id(b), b.get("describe"), b.get("min_confidence")
+        only, always = senders(b.get("only_senders", [])), senders(b.get("always_senders", []))
+        if (not rid or not isinstance(describe, str) or only is None or always is None
+                or isinstance(conf, bool) or not isinstance(conf, int) or not 50 <= conf <= 100):
+            return api_error(400, "Some values aren't right. Check the form.")
+        current = cfg.get_rule(rid)
+        if current is None:
+            return api_error(409, "That folder rule has changed. Reload the page.")
+        if current["state"] == "on" and not stepped_up(req):
+            return api_error(401, STEP_UP, step_up=True)
+        try:
+            out = cfg.update_rule(rid, describe[:1000], conf / 100, only, always)
+        except ConfigError as e:
+            return api_error(400, str(e))
+        if out["changed"]:
+            db.audit("folder rules: changed " + ", ".join(out["changed"]), target=out["rule"]["folder"], ip=req.ip)
+        return json_response(200, {"ok": True, "changed": out["changed"]})
+
+    @app.route("POST", "/api/folders/state")
+    @api_admin
+    def folders_state(req: Request) -> Response:
+        b = body(req)
+        rid, state = rule_id(b), b.get("state")
+        if not rid or state not in ("off", "log", "on"):
+            return api_error(400, "Choose Off, Log only or On.")
+        if state == "on":
+            if not stepped_up(req):
+                return api_error(401, STEP_UP, step_up=True)
+            if b.get("confirm") is not True:
+                return api_error(400, "Confirm that matching new mail may be moved into this folder.")
+        try:
+            r = cfg.set_rule_state(rid, state)
+        except ConfigError as e:
+            return api_error(409, str(e))
+        db.audit(f"folder rules: {'log only' if state == 'log' else state}", target=r["folder"], ip=req.ip)
+        return json_response(200, {"ok": True})
+
+    @app.route("POST", "/api/folders/delete")
+    @api_step_up
+    def folders_delete(req: Request) -> Response:
+        rid = rule_id(body(req))
+        if not rid or body(req).get("confirm") is not True:
+            return api_error(400, "Confirm deleting the rule.")
+        try:
+            r = cfg.delete_rule(rid)
+        except ConfigError as e:
+            return api_error(409, str(e))
+        db.audit("folder rules: deleted", target=r["folder"], ip=req.ip)
+        return json_response(200, {"ok": True})
+
+    def unsort_days(b: dict) -> int:
+        d = b.get("days")
+        return d if d in (1, 7, 30) and not isinstance(d, bool) else 0
+
+    @app.route("POST", "/api/folders/unsort-count")
+    @api_admin
+    def folders_unsort_count(req: Request) -> Response:
+        b = body(req)
+        rid, days = rule_id(b), unsort_days(b)
+        r = cfg.get_rule(rid) if rid else None
+        if r is None or not days:
+            return api_error(400, "Choose a rule and 1, 7 or 30 days.")
+        try:
+            n = analyzer_db.AnalyzerDB(account.analyzer_dir).unsort_count("Folders/" + r["folder"], days)
+        except analyzer_db.Unavailable:
+            return api_error(503, "The mail log can't be read right now. Check the Status page.")
+        return json_response(200, {"count": n, "folder": r["folder"]})
+
+    @app.route("POST", "/api/folders/unsort")
+    @api_step_up
+    def folders_unsort(req: Request) -> Response:
+        b = body(req)
+        rid, days = rule_id(b), unsort_days(b)
+        if not rid or not days or b.get("confirm") is not True:
+            return api_error(400, "Confirm moving the messages back.")
+        try:
+            r = cfg.request_unsort(rid, days)
+        except ConfigError as e:
+            return api_error(409, str(e))
+        db.audit(f"folder rules: move back everything (last {days} days), rule off", target=r["folder"], ip=req.ip)
+        return json_response(200, {"ok": True})
+
+    @app.route("POST", "/api/folders/limits")
+    @api_step_up
+    def folders_limits(req: Request) -> Response:
+        b = body(req)
+        per_day, per_hour = b.get("per_day"), b.get("per_folder_hour")
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in (per_day, per_hour)):
+            return api_error(400, "Use whole numbers.")
+        try:
+            # What the Analyzer page shows (and would save), with only these two changed.
+            vals = settings_values(shown_settings(health())[0]) or {}
+            vals.update({"limits.max_sorts_per_day": per_day, "limits.max_sorts_per_folder_hour": per_hour})
+            changed = cfg.save_settings(vals)
+        except ConfigError:
+            return api_error(400, "Sorts a day: 0 to 5,000. Into one folder in an hour: 1 to 500.")
+        if changed:
+            db.audit("folder rules: limits changed", target=", ".join(changed), ip=req.ip)
+        return json_response(200, {"ok": True})
+
     @app.route("GET", "/api/log")
     @api_admin
     def log(req: Request) -> Response:
@@ -392,8 +592,9 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
                 "id": r["id"], "from_addr": r["from_addr"], "subject": r["subject"], "ts": int(r["ts"]),
                 "when": short_when(r["ts"]), "full_when": when(r["ts"]), "action": r["action"],
                 "applied": r["applied"], "moved_to": r["moved_to"] or None, "moved_back": r["moved_back"],
-                "why": why(r), "verdict": verdicts.get(r["key"], ""),
+                "why": why(r), "verdict": verdicts.get(r["key"], ""), "sort": sort_info(r),
             } for r in rows],
+            "folders": [r.folder for r in folder_rules_or_none()],
             "card": {k: card.get(k, 0) for k in ("seen", "quarantine", "review", "protected", "answered")},
             "filters": [{"key": k, "label": v[0]} for k, v in analyzer_db.FILTERS.items()],
             "older": str(before) if before else None,
@@ -416,7 +617,7 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
         row = {k: r[k] for k in ("id", "key", "from_addr", "subject", "action", "applied", "moved_to", "moved_back",
                                  "explain", "confidence", "verified", "injections", "error", "rule", "mode",
                                  "model", "prompt_version")}
-        row.update({"ts": int(r["ts"]), "when": short_when(r["ts"]), "full_when": when(r["ts"]), "why": why(r),
+        row.update({"sort": sort_info(r), "ts": int(r["ts"]), "when": short_when(r["ts"]), "full_when": when(r["ts"]), "why": why(r),
                     "label": r["label"] or None, "reason": r["reason"] or None, "moved_to": r["moved_to"] or None})
         if unsub and unsub["method"] == "one_click":
             unsub = {"method": "one_click", "host": unsub["host"]}

@@ -120,6 +120,12 @@ class Record:
     injections: list[str] | None = None
     error: str | None = None
     applied: bool = False
+    # Folder rules: the rule and folder it matched, "log" (would sort), "on"
+    # (may move in live mode) or "held" (a code rule kept it in INBOX).
+    sort_rule: str | None = None
+    sort_folder: str | None = None
+    sort_state: str | None = None
+    sort_explain: str | None = None
 
 
 class Store:
@@ -133,6 +139,11 @@ class Store:
         if "model" not in {r[1] for r in self.db.execute("PRAGMA table_info(usage)")}:
             self.db.execute("ALTER TABLE usage ADD COLUMN model TEXT")
             self.db.commit()
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(decisions)")}
+        for col in ("sort_rule", "sort_folder", "sort_state", "sort_explain"):
+            if col not in have:
+                self.db.execute(f"ALTER TABLE decisions ADD COLUMN {col} TEXT")
+        self.db.commit()
         # Readers such as the admin portal refuse a version they don't know.
         # Bump on any incompatible change to the decisions, usage or state tables.
         self.set_state("schema_version", SCHEMA_VERSION)
@@ -143,11 +154,12 @@ class Store:
         cur = self.db.execute(
             """INSERT INTO decisions (ts, message_key, mode, action, applied, rule, explain, from_addr,
                from_domain, subject, subject_hash, label, confidence, reason, model, prompt_version,
-               verified, injections, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               verified, injections, error, sort_rule, sort_folder, sort_state, sort_explain)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (_iso(now or _now()), r.message_key, r.mode, r.action, int(r.applied), r.rule, r.explain,
              r.from_addr, r.from_domain, r.subject if self.store_subjects else None, subject_hash,
              r.label, r.confidence, r.reason, r.model, r.prompt_version, int(r.verified),
-             json.dumps(r.injections or []), r.error),
+             json.dumps(r.injections or []), r.error, r.sort_rule, r.sort_folder, r.sort_state, r.sort_explain),
         )
         self.db.commit()
         return int(cur.lastrowid)
@@ -233,7 +245,7 @@ class Store:
             " VALUES (?,?,?,?,?,?,?,?,?)",
             (_iso(now or _now()), decision_id, kind, from_mailbox, to_mailbox, uidvalidity, uid, int(ok),
              (error or None) and error[:200]))
-        if kind == "move" and ok:
+        if kind in ("move", "sort") and ok:
             self.db.execute("UPDATE decisions SET applied=1 WHERE id=?", (decision_id,))
         self.db.commit()
 
@@ -243,20 +255,24 @@ class Store:
                                    (kind, day)).fetchone()[0])
 
     def pending_undos(self, max_tries: int = 3) -> list[sqlite3.Row]:
-        """Moved messages the recipient has since said are fine, not yet moved back."""
+        """Moved messages the recipient has since said are fine (spam moves), or
+        asked to have back in the inbox (folder-rule sorts), not yet moved back."""
         return self.db.execute(
             """SELECT m.decision_id, m.to_mailbox AS mailbox, m.uidvalidity, m.uid, d.message_key
                FROM moves m JOIN decisions d ON d.id = m.decision_id
                JOIN feedback f ON f.message_key = d.message_key
-               WHERE m.kind='move' AND m.ok=1 AND m.uid IS NOT NULL
-                 AND f.label IN ('legitimate','promotional')
-                 AND NOT EXISTS (SELECT 1 FROM moves u WHERE u.decision_id=m.decision_id AND u.kind='undo' AND u.ok=1)
+               WHERE m.ok=1 AND m.uid IS NOT NULL
+                 AND ((m.kind='move' AND f.label IN ('legitimate','promotional'))
+                      OR (m.kind='sort' AND f.label = 'inbox'))
+                 AND NOT EXISTS (SELECT 1 FROM moves u WHERE u.decision_id=m.decision_id
+                                 AND u.kind IN ('undo','unsort') AND u.ok=1)
                  AND (SELECT COUNT(*) FROM moves u WHERE u.decision_id=m.decision_id AND u.kind='undo') < ?
                ORDER BY m.id LIMIT 50""", (max_tries,)).fetchall()
 
     def moved_back_uid(self, uidvalidity: int, uid: int) -> bool:
         """True for a message that is in INBOX because it was moved back there."""
-        return self.db.execute("SELECT 1 FROM moves WHERE kind='undo' AND ok=1 AND uidvalidity=? AND uid=?",
+        return self.db.execute("SELECT 1 FROM moves WHERE kind IN ('undo','unsort') AND ok=1 "
+                               "AND uidvalidity=? AND uid=?",
                                (uidvalidity, uid)).fetchone() is not None
 
     def moved_back_before(self, from_addr: str, subject: str) -> bool:
@@ -269,6 +285,48 @@ class Store:
             """SELECT 1 FROM moves m JOIN decisions d ON d.id = m.decision_id
                WHERE m.kind='undo' AND m.ok=1 AND d.from_addr=? AND d.subject_hash IS ?""",
             (from_addr, h)).fetchone() is not None
+
+    # -- folder rules -------------------------------------------------------
+    def sorts_since(self, mailbox: str, seconds: int, now: dt.datetime | None = None) -> int:
+        since = _iso((now or _now()) - dt.timedelta(seconds=seconds))
+        return int(self.db.execute("SELECT COUNT(*) FROM moves WHERE kind='sort' AND ok=1 AND to_mailbox=? "
+                                   "AND ts >= ?", (mailbox, since)).fetchone()[0])
+
+    def sort_excluded(self, mailbox: str, from_addr: str, after: int = 2) -> bool:
+        """You've moved mail from this sender back out of this folder twice: never again."""
+        if not from_addr:
+            return False
+        n = self.db.execute(
+            """SELECT COUNT(*) FROM moves m JOIN decisions d ON d.id = m.decision_id
+               WHERE m.kind='undo' AND m.ok=1 AND m.from_mailbox=? AND d.from_addr=?""",
+            (mailbox, from_addr)).fetchone()[0]
+        return int(n) >= after
+
+    def unsort_candidates(self, mailbox: str, days: int, limit: int, now: dt.datetime | None = None) -> list[sqlite3.Row]:
+        """Messages a folder rule sorted into mailbox in the last days, not yet moved back."""
+        since = _iso((now or _now()) - dt.timedelta(days=days))
+        return self.db.execute(
+            """SELECT m.decision_id, m.to_mailbox AS mailbox, m.uidvalidity, m.uid, d.message_key
+               FROM moves m JOIN decisions d ON d.id = m.decision_id
+               WHERE m.kind='sort' AND m.ok=1 AND m.to_mailbox=? AND m.ts >= ?
+                 AND NOT EXISTS (SELECT 1 FROM moves u WHERE u.decision_id=m.decision_id
+                                 AND u.kind IN ('undo','unsort') AND u.ok=1)
+               ORDER BY m.id LIMIT ?""", (mailbox, since, limit)).fetchall()
+
+    def sort_counts(self, days: int = 7, now: dt.datetime | None = None) -> dict[str, dict[str, int]]:
+        """Per rule id, for the portal's cards: would sort, sorted, moved back."""
+        since = _iso((now or _now()) - dt.timedelta(days=days))
+        out: dict[str, dict[str, int]] = {}
+        for rid, would, sorted_, back in self.db.execute(
+                """SELECT d.sort_rule,
+                          SUM(d.sort_state='log' OR (d.sort_state='on' AND d.mode='shadow')),
+                          SUM(EXISTS (SELECT 1 FROM moves m WHERE m.decision_id=d.id AND m.kind='sort' AND m.ok=1)),
+                          SUM(EXISTS (SELECT 1 FROM moves m WHERE m.decision_id=d.id
+                                      AND m.kind IN ('undo','unsort') AND m.ok=1))
+                   FROM decisions d WHERE d.sort_rule IS NOT NULL AND d.sort_state != 'held' AND d.ts >= ?
+                   GROUP BY d.sort_rule""", (since,)):
+            out[rid] = {"would": int(would or 0), "sorted": int(sorted_ or 0), "moved_back": int(back or 0)}
+        return out
 
     def shadow_counts(self) -> dict:
         row = self.db.execute(

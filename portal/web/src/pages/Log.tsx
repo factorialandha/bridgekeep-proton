@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Search, Undo2 } from "lucide-react"
+import { FolderInput, Search, Undo2 } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
 import type { LogData, LogRow } from "@/api"
 import { useApi } from "@/useApi"
@@ -19,6 +19,23 @@ export function Result({ r }: { r: LogRow }) {
   if (r.action === "review")
     return <Badge variant="outline" className="border-warning/40 text-warning">{r.applied ? `Moved to ${r.moved_to ?? "AI-Review"}` : "Would review"}</Badge>
   return <Badge variant="outline" className="text-success">Kept</Badge>
+}
+
+/** Folder rules: sorted (outline) or would sort (muted, dashed). Held rows show their reason instead. */
+export function SortBadge({ r }: { r: LogRow }) {
+  const s = r.sort
+  if (!s || s.state === "held") return null
+  if (s.state === "sorted")
+    return <Badge variant="outline" className="ml-1.5">{s.moved_back ? <><Undo2 /> Back from {s.folder}</> : <><FolderInput /> Sorted into {s.folder}</>}</Badge>
+  return <Badge variant="outline" className="ml-1.5 border-dashed text-muted-foreground">Would sort into {s.folder}</Badge>
+}
+
+/** With a folder filter on, the folder reason in plain words. */
+export function sortWhy(r: LogRow): string {
+  const s = r.sort
+  if (!s) return ""
+  if (s.state === "held") return `Would have gone to ${s.folder}. ${s.explain}`
+  return s.explain
 }
 
 function Verdict({ v }: { v: LogRow["verdict"] }) {
@@ -43,7 +60,9 @@ export function LogPage() {
   if (data.unavailable || !data.card)
     return <div className="max-w-6xl"><PageHeader title="Log" lead="Everything the analyzer checked, newest first." /><Unavailable /></div>
   const c = data.card
-  const filtered = params.get("q") || params.get("action") || params.get("flag") || (params.get("days") ?? "14") !== "14"
+  const folder = params.get("folder") ?? ""
+  const filtered = params.get("q") || params.get("action") || params.get("flag") || folder || (params.get("days") ?? "14") !== "14"
+  const whyOf = (r: LogRow) => (folder && r.sort ? sortWhy(r) : r.why)
 
   return (
     <div className="max-w-6xl">
@@ -77,6 +96,15 @@ export function LogPage() {
             {["1", "7", "14", "30", "90"].map((d) => <SelectItem key={d} value={d}>Last {d} day{d === "1" ? "" : "s"}</SelectItem>)}
           </SelectContent>
         </Select>
+        {((data.folders?.length ?? 0) > 0 || folder) && (
+          <Select value={folder || "any"} onValueChange={(v) => set("folder", v === "any" ? "" : v)}>
+            <SelectTrigger aria-label="Folder" className="w-40"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="any">Any folder</SelectItem>
+              {[...new Set([...(data.folders ?? []), ...(folder ? [folder] : [])])].map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )}
         <Button type="submit" variant="secondary">Search</Button>
       </form>
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -103,8 +131,8 @@ export function LogPage() {
                       <Verdict v={r.verdict} />
                     </TableCell>
                     <TableCell className="max-w-56 truncate text-muted-foreground">{r.from_addr}</TableCell>
-                    <TableCell><Result r={r} /></TableCell>
-                    <TableCell className="max-w-72 whitespace-normal text-muted-foreground">{r.why}</TableCell>
+                    <TableCell><Result r={r} /><SortBadge r={r} /></TableCell>
+                    <TableCell className="max-w-72 whitespace-normal text-muted-foreground">{whyOf(r)}</TableCell>
                     <TableCell className="text-right text-muted-foreground tabular-nums"><time dateTime={new Date(r.ts * 1000).toISOString()} title={r.full_when}>{r.when}</time></TableCell>
                   </TableRow>
                 ))}
@@ -117,12 +145,12 @@ export function LogPage() {
               <Link key={r.id} to={`/log/entry?id=${r.id}`} className="block px-4 py-3 hover:bg-accent/50">
                 <span className="flex items-start justify-between gap-3">
                   <span className="min-w-0 font-medium break-words">{subjectOf(r)}<Verdict v={r.verdict} /></span>
-                  <Result r={r} />
+                  <span className="flex shrink-0 flex-col items-end gap-1"><Result r={r} /><SortBadge r={r} /></span>
                 </span>
                 <span className="mt-1 flex justify-between gap-3 text-sm text-muted-foreground">
                   <span className="min-w-0 truncate">{r.from_addr}</span><span className="shrink-0 tabular-nums">{r.when}</span>
                 </span>
-                <span className="mt-0.5 block text-sm text-muted-foreground">{r.why}</span>
+                <span className="mt-0.5 block text-sm text-muted-foreground">{whyOf(r)}</span>
               </Link>
             ))}
           </Card>

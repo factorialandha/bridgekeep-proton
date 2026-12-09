@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { ChevronRight, CircleAlert, Plus, RotateCcw, X } from "lucide-react"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { api, ApiError, type ListsData } from "@/api"
 import { useApi } from "@/useApi"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -30,6 +30,7 @@ export function ListsPage() {
   return (
     <div className="max-w-3xl space-y-5">
       <PageHeader title="Lists" lead="Rules the analyzer always follows, before it asks the AI. Changes apply within a minute." />
+      <p className="-mt-3 text-sm text-muted-foreground">To sort mail into your own folders, use <Link to="/folders" className="text-primary hover:underline">Folders</Link>.</p>
       {data.problems.length > 0 && (
         <Alert variant="destructive">
           <CircleAlert />
