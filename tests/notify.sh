@@ -166,6 +166,12 @@ grep -q "portal isn't answering" "$MOCK_CURL_LOG" && [[ $(cut -d' ' -f2 "$work/n
   && ok "digest.sh: portal down is reported" || bad "digest.sh portal down"
 unset BRIDGEKEEP_PORTAL_CONFIG DIGEST_PORTAL_CMD
 
+# The clocks go forward: a time that doesn't exist that day still has a due time.
+d=$(TZ=America/New_York bash -c 'at=02:30 day=2026-03-08; due=$(date -d "$day $at" +%s 2>/dev/null) \
+  || due=$(( $(date -d "$day 00:00" +%s) + 10#${at%:*} * 3600 + 10#${at#*:} * 60 )); TZ=America/New_York date -d @$due +%F\ %H:%M')
+[[ $d == "2026-03-08 03:30" ]] && ok "digest.sh: a skipped time goes out an hour later" || bad "spring forward ($d)"
+grep -qF 'due=$(( $(date -d "$day 00:00" +%s' scripts/digest.sh || bad "digest.sh lost its spring-forward rule"
+
 # State inside the checkout is refused.
 NOTIFY_DIR=$PWD/.notify-test-$$ bash scripts/notify.sh send test 2>"$work/err" && bad "state inside the checkout accepted" \
   || { grep -q 'outside the checkout' "$work/err" && [[ ! -e .notify-test-$$ ]] && ok "state inside the checkout refused"; }

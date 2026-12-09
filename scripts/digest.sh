@@ -69,8 +69,9 @@ fi
 if [[ -z $why && $enabled == yes && -n $at ]]; then
   # Today's time, or yesterday's for a time late in the evening. A time that
   # doesn't exist that day (clocks going forward) counts an hour later.
-  for day in "$(date -d yesterday +%F)" "$(date +%F)"; do
-    due=$(date -d "$day $at" +%s 2>/dev/null || date -d "$day $at +1 hour" +%s 2>/dev/null || echo 0)
+  for day in "$(date -d "$(date +%F) -1 day" +%F)" "$(date +%F)"; do
+    due=$(date -d "$day $at" +%s 2>/dev/null) \
+      || due=$(( $(date -d "$day 00:00" +%s 2>/dev/null || echo 0) + 10#${at%:*} * 3600 + 10#${at#*:} * 60 ))
     if (( due > 0 && now >= due && now - due < WINDOW_MINUTES * 60 )) \
        && [[ $(cat "$state/digest-day" 2>/dev/null) != "$day" ]]; then
       echo "$day" >"$state/digest-day"

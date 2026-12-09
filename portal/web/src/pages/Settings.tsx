@@ -163,6 +163,8 @@ function DigestSection({ digest: d, alertsOn, reload }: { digest: DigestState; a
   const changed = enabled !== d.enabled || time !== d.time
   // Follow what the host has saved (after Save, or a change in another tab) without losing the message.
   useEffect(() => { setEnabled(d.enabled); setTime(d.time) }, [d.enabled, d.time])
+  // A new "Last digest" line replaces the "Asked the host" message.
+  useEffect(() => { setMsg(null) }, [d.last_ts])
   // While a "Send one now" is on its way, look again every 30 seconds.
   useEffect(() => {
     if (!d.sending) return
@@ -202,11 +204,11 @@ function DigestSection({ digest: d, alertsOn, reload }: { digest: DigestState; a
             <Label htmlFor="digest-on">Send a daily digest</Label>
             <p className="mt-1 text-sm text-muted-foreground">{enabled ? "On: one message a day at the time below." : "Off."}</p>
           </div>
-          <Switch id="digest-on" checked={enabled} onCheckedChange={setEnabled} disabled={!writable} />
+          <Switch id="digest-on" checked={enabled} onCheckedChange={(v) => { setEnabled(v); setMsg(null) }} disabled={!writable} />
         </div>
-        <div className="grid max-w-xs gap-1.5">
+        <div className="grid gap-1.5">
           <Label htmlFor="digest-time">Time</Label>
-          <Input id="digest-time" type="time" step={60} required value={time} onChange={(e) => setTime(e.target.value)} disabled={!writable || !enabled} className="w-36" />
+          <Input id="digest-time" type="time" step={60} required value={time} onChange={(e) => { setTime(e.target.value); setMsg(null) }} disabled={!writable || !enabled} className="w-36" />
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="size-3.5" aria-hidden="true" />
             {d.host_clock ? <>Goes out at {time} on the host's clock (now {d.host_clock}{d.host_tz && ` ${d.host_tz}`}).</>
               : <>Goes out at {time} on the host's clock (the host hasn't reported it yet; check back in 5 minutes).</>}</p>

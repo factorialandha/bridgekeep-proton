@@ -223,7 +223,7 @@ digest() {
   done
   review=${url:+ Review: <$url/review>}
   if [[ $portal == down ]]; then
-    text="Daily digest: the admin portal isn't answering, so there are no numbers today. Open the portal; if it won't load, on the host run: ./bridgekeep status"
+    text="Daily digest: the admin portal isn't answering, so there are no numbers today. Open the portal's Status page; if it won't load, on the host run: ./bridgekeep status"
   elif [[ $analyzer == not_set_up ]]; then
     text="Daily digest: the analyzer isn't set up, so there's nothing to count yet.${url:+ Portal: <$url>}"
   elif [[ $analyzer != ok ]]; then
