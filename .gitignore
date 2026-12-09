@@ -18,3 +18,4 @@ portal/web/node_modules/
 portal/src/portal/web_dist/
 portal/src/*.egg-info/
 portal/src/portal/BUILD_COMMIT
+analyzer/src/*.egg-info/

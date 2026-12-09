@@ -6,7 +6,7 @@ import datetime as dt
 import os
 from dataclasses import dataclass, field
 
-from . import alerts, decide, lists, prescan, providers, unsubscribe
+from . import alerts, decide, folders, lists, prescan, providers, unsubscribe
 from .feedback import Feedback
 from .settings import Settings
 from .classify import PROMPT_VERSION, Classification, ClassifyError, Classifier
@@ -25,6 +25,8 @@ class Result:
     # Live mode: why this message must stay where it is whatever the action
     # says (a code rule, security review of live mode item 8), or None.
     hold: str | None = None
+    # Folder rules: the rule this kept message may be filed under, or None.
+    sort: decide.Sort | None = None
 
 
 class Analyzer:
@@ -37,10 +39,16 @@ class Analyzer:
         self.settings = Settings(cfg)
         self.settings.maybe_reload()
         self.feedback = Feedback(store, cfg.portal_dir)
+        self.folder_rules = self.load_folder_rules()
+
+    def load_folder_rules(self) -> folders.Rules:
+        """Read fresh: the portal's folder rules, validated here too."""
+        return folders.load(self.cfg.portal_dir, self.cfg.own_folders())
 
     def refresh(self) -> None:
-        """Once per poll: portal settings and corrections."""
+        """Once per poll: portal settings, corrections and folder rules."""
         self.settings.maybe_reload()
+        self.folder_rules = self.load_folder_rules()
         try:
             self.feedback.step()
         except Exception:  # noqa: BLE001 - corrections must never stop the inbox being watched
@@ -102,6 +110,24 @@ class Analyzer:
             return "budget_cap"
         return None
 
+    def _sort(self, rec: Record, result: Result, ex: Extracted, hits, injections, d) -> None:
+        """Folder rules, for mail the spam decision keeps (docs/folder-rules.md)."""
+        s = decide.choose_folder(ex, hits, injections, d, result.classification, self.folder_rules)
+        if s is None:
+            return
+        rule = s.rule or s.candidate
+        if s.rule is not None:
+            if self.store.moved_back_before(ex.from_addr, ex.subject):
+                s = decide.Sort(None, s.via, "Stayed in Inbox: you moved this message back before.", rule)
+            elif self.store.sort_excluded(rule.mailbox, ex.from_addr):
+                s = decide.Sort(None, s.via, f"Stayed in Inbox: you've moved mail from this sender back out of "
+                                f"{rule.folder} twice.", rule)
+        if not s.explain:
+            return                              # spam handling moved it; nothing to say about folders
+        result.sort = s if s.rule is not None else None
+        rec.sort_rule, rec.sort_folder, rec.sort_explain = rule.id, rule.folder, s.explain[:300]
+        rec.sort_state = "held" if s.rule is None else rule.state
+
     def analyze(self, raw: bytes, message_key: str) -> Result:
         mode = self.cfg.effective_mode()
         ex = extract(raw, Limits(body_chars=self.cfg.body_chars), self.cfg.trusted_authserv)
@@ -126,9 +152,13 @@ class Analyzer:
             else:
                 rec.model = self.classifier.model
                 hint = self.feedback.hint(ex.from_domain, ex.from_addr, ex.auth.verified and ex.from_count == 1)
+                # Folder rules go to the model only when one is Log only or On,
+                # so with none the request is exactly as before.
+                extra = {"folders": [(r.id, r.folder, r.describe) for r in self.folder_rules.active]} \
+                    if self.folder_rules.active else {}
                 try:
                     c = self.classifier.classify(
-                        ex.model_fields(), context=[hint.sentence()] if hint else None)
+                        ex.model_fields(), context=[hint.sentence()] if hint else None, **extra)
                 except ClassifyError as e:
                     tokens = getattr(e, "tokens", None)
                     if tokens:
@@ -146,6 +176,7 @@ class Analyzer:
                                           self.cfg.quarantine_threshold, self.cfg.review_threshold,
                                           feedback_trusted=hint.sender if hint and hint.trusted else None)
         rec.action, rec.rule, rec.explain = d.action, d.rule, d.explain
+        self._sort(rec, result, ex, hits, injections, d)
         # Never moved, whatever the action: anything on the protect list
         # (also when it is on the block list too), or with a protected keyword.
         if hits.protected:

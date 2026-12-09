@@ -240,8 +240,33 @@ class ShadowRunner:
                 "live_since": self.cfg.live_since(),
                 "moved_today": self.store.moves_today("move"), "moved_back_today": self.store.moves_today("undo"),
                 "move_cap": self.cfg.max_moves_per_day,
+                "sorted_today": self.store.moves_today("sort"), "sort_cap": self.cfg.max_sorts_per_day,
+                "sort_folder_hour_cap": self.cfg.max_sorts_per_folder_hour,
+                "folder_rules": self._folder_rules_status(),
+                "sort_undo": json.loads(self.store.get_state("sort_undo:result") or "null"),
                 "shadow_since": int(golive) if golive else None,
                 **self.store.shadow_counts(), "agreement": agreement(self.store)}
+
+    def _folder_rules_status(self) -> dict:
+        rules = self.an.folder_rules
+        counts = self.store.sort_counts()
+        return {"problems": rules.problems[:20],
+                "rules": [{"id": r.id, "folder": r.folder, "state": r.state, "since": r.since,
+                           **counts.get(r.id, {"would": 0, "sorted": 0, "moved_back": 0})} for r in rules.rules]}
+
+    def _note_rules(self) -> None:
+        """One folder_rule_on alert when a rule is switched On, or edited while On."""
+        now = {r.id: f"{r.folder}:{r.since}" for r in self.an.folder_rules.rules if r.state == "on"}
+        before = json.loads(self.store.get_state("folder_rules:on") or "{}")
+        if now == before:
+            return
+        self.store.set_state("folder_rules:on", json.dumps(now))
+        for rid, sig in now.items():
+            if before.get(rid) != sig:
+                folder = sig.rpartition(":")[0]
+                alerts.send("folder_rule_on", f"folder rule {folder} "
+                            + ("edited while On" if rid in before else "switched On")
+                            + "; in live mode matching new mail is moved there", self.cfg.alert_dir)
 
     # -- live mode ----------------------------------------------------
     def _note_mode(self) -> str:
@@ -294,6 +319,117 @@ class ShadowRunner:
             else:
                 log.warning("could not move %s back: %s", row["message_key"], error)
 
+    def _maybe_sort(self, conn, uid: int, received: float | None, result, res: PollResult) -> None:
+        """Folder rules: file a kept message into the owner's folder (docs/folder-rules.md)."""
+        from . import decide, folders
+        rec, sort = result.record, result.sort
+        if rec.mode != "live" or rec.action != decide.KEEP or result.hold or sort is None or sort.rule is None:
+            return
+        since = self.cfg.live_since()          # mode.json and PAUSE, read again right now
+        if since is None or received is None or received < since:
+            return
+        # The rules file, read again right now: still On, same folder, and the
+        # message arrived after the rule was switched on (or last edited).
+        rule = folders.load(self.cfg.portal_dir, self.cfg.own_folders()).by_id(sort.rule.id)
+        if rule is None or rule.state != "on" or rule.mailbox != sort.rule.mailbox or received < rule.since:
+            return
+        target = rule.mailbox
+        day = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+        def capped(why: str) -> None:
+            self.store.db.execute("UPDATE decisions SET sort_state='held', sort_explain=? WHERE id=?",
+                                  (f"Stayed in Inbox: {why}.", result.record_id))
+            self.store.db.commit()
+
+        if self.store.moves_today("sort") >= self.cfg.max_sorts_per_day:
+            capped(f"sorting reached its limit of {self.cfg.max_sorts_per_day} today")
+            if self.store.get_state("alert:sort_cap") != day:
+                self.store.set_state("alert:sort_cap", day)
+                alerts.send("sort_cap", f"{self.cfg.max_sorts_per_day} sorts into your folders today; they stay "
+                            "in Inbox until midnight UTC (change it on the portal's Folders page)", self.cfg.alert_dir)
+            return
+        if self.store.sorts_since(target, 3600) >= self.cfg.max_sorts_per_folder_hour:
+            capped(f"{rule.folder} reached its limit of {self.cfg.max_sorts_per_folder_hour} this hour")
+            hour = time.strftime("%Y-%m-%dT%H", time.gmtime(self.clock()))
+            if self.store.get_state(f"alert:sort_cap:{rule.id}") != hour:
+                self.store.set_state(f"alert:sort_cap:{rule.id}", hour)
+                alerts.send("sort_cap", f"{self.cfg.max_sorts_per_folder_hour} messages into {rule.folder} within "
+                            "an hour; sorting into it stops for the rest of the hour. If that is wrong, set the "
+                            "rule to Log only", self.cfg.alert_dir)
+            return
+        self._move_one(conn, uid, result.record_id, "sort", target, res, rec.message_key, f"rule {rule.id}")
+
+    def _move_one(self, conn, uid: int, decision_id: int, kind: str, target: str, res: PollResult,
+                  message_key: str, why: str) -> None:
+        error, dest = None, None
+        try:
+            if target not in self._created:
+                conn.create(_quote(target))    # NO when it exists already: that is fine
+                self._created.add(target)
+            typ, data = conn.uid("MOVE", str(uid), _quote(target))
+            if typ == "OK":
+                dest = _copyuid(conn, data)
+            else:
+                error = "the server refused the move"
+        except imaplib.IMAP4.abort:
+            self.store.add_move(decision_id, kind, self.cfg.imap_folder, target, None, None, False, "connection lost")
+            raise
+        except imaplib.IMAP4.error as e:
+            error = f"IMAP error ({type(e).__name__})"
+        self.store.add_move(decision_id, kind, self.cfg.imap_folder, target,
+                            dest[0] if dest else None, dest[1] if dest else None, error is None, error)
+        if error is None:
+            res.moved += 1
+            log.info("moved %s to %s (%s)", message_key, target, why)
+        else:
+            log.warning("could not move %s to %s: %s", message_key, target, error)
+
+    def _bulk_unsort(self, conn, res: PollResult) -> None:
+        """The portal's "move back everything this rule sorted", once per request."""
+        from . import folders
+        if self.cfg.paused():
+            return
+        req = folders.load_undo(self.cfg.portal_dir, self.cfg.own_folders())
+        if req is None or self.store.get_state("sort_undo:done") == str(req.ts):
+            return
+        mailbox = folders.mailbox(req.folder)
+        rows = self.store.unsort_candidates(mailbox, req.days, folders.UNDO_MAX)
+        moved, failed = 0, 0
+        conn.allow_moves = True
+        current = None
+        for row in rows:
+            error, uidvalidity, uid = None, None, None
+            if row["uid"] is None:
+                error = "the server gave no new number for it; move it back in Proton"
+            else:
+                try:
+                    if current is None:
+                        typ, _ = conn.select(_quote(mailbox))
+                        if typ != "OK":
+                            raise imaplib.IMAP4.error(f"cannot open {mailbox}")
+                        current = int((conn.response("UIDVALIDITY")[1] or [b"0"])[0])
+                    if current != row["uidvalidity"]:
+                        error = f"{mailbox} was recreated; move it back in Proton"
+                    else:
+                        typ, data = conn.uid("MOVE", str(row["uid"]), "INBOX")
+                        if typ == "OK":
+                            uidvalidity, uid = _copyuid(conn, data) or (None, None)
+                        else:
+                            error = "the server refused the move back (moved or deleted already?)"
+                except imaplib.IMAP4.abort:
+                    raise                      # tried again next poll: the request isn't marked done
+                except imaplib.IMAP4.error as e:
+                    error = f"IMAP error ({type(e).__name__})"
+            self.store.add_move(row["decision_id"], "unsort", mailbox, "INBOX", uidvalidity, uid, error is None, error)
+            if error is None:
+                moved += 1
+            else:
+                failed += 1
+        res.moved_back += moved
+        self.store.set_state("sort_undo:done", req.ts)
+        self.store.set_state("sort_undo:result", json.dumps(
+            {"ts": req.ts, "rule_id": req.rule_id, "folder": req.folder, "moved": moved, "failed": failed}))
+        log.info("moved %d message(s) back from %s (%d could not be moved)", moved, mailbox, failed)
+
     def _maybe_move(self, conn, uid: int, received: float | None, result, res: PollResult) -> None:
         from . import decide
         rec = result.record
@@ -313,36 +449,16 @@ class ShadowRunner:
                             "(change it on the portal's Analyzer page)", self.cfg.alert_dir)
             return
         target = self.cfg.review_mailbox() if rec.action == decide.REVIEW else self.cfg.quarantine_mailbox()
-        error, dest = None, None
-        try:
-            if target not in self._created:
-                conn.create(_quote(target))    # NO when it exists already: that is fine
-                self._created.add(target)
-            typ, data = conn.uid("MOVE", str(uid), _quote(target))
-            if typ == "OK":
-                dest = _copyuid(conn, data)
-            else:
-                error = "the server refused the move"
-        except imaplib.IMAP4.abort:
-            self.store.add_move(result.record_id, "move", self.cfg.imap_folder, target, None, None, False,
-                                "connection lost")
-            raise
-        except imaplib.IMAP4.error as e:
-            error = f"IMAP error ({type(e).__name__})"
-        self.store.add_move(result.record_id, "move", self.cfg.imap_folder, target,
-                            dest[0] if dest else None, dest[1] if dest else None, error is None, error)
-        if error is None:
-            res.moved += 1
-            log.info("moved %s to %s (%s)", rec.message_key, target, rec.rule)
-        else:
-            log.warning("could not move %s to %s: %s", rec.message_key, target, error)
+        self._move_one(conn, uid, result.record_id, "move", target, res, rec.message_key, rec.rule)
 
     # -- one poll -----------------------------------------------------
     def poll(self, conn) -> PollResult:
         res = PollResult()
         self.an.refresh()   # portal settings and corrections take effect within one poll
         mode = self._note_mode()
+        self._note_rules()
         self._undos(conn, res)
+        self._bulk_unsort(conn, res)
         live = mode == "live"
         conn.allow_moves = live
         # EXAMINE in shadow mode; SELECT only when this session may move mail.
@@ -415,6 +531,7 @@ class ShadowRunner:
                 res.analyzed += 1
                 if live:
                     self._maybe_move(conn, uid, when, result, res)
+                    self._maybe_sort(conn, uid, when, result, res)
         if res.skipped_old:
             total = int(self.store.get_state(self._key("skipped_pre_go_live")) or 0) + res.skipped_old
             self.store.set_state(self._key("skipped_pre_go_live"), total)

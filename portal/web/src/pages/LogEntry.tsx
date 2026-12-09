@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link, useSearchParams } from "react-router"
-import { Ban, Check, ChevronRight, ShieldAlert, ShieldCheck, Trash2, Undo2 } from "lucide-react"
+import { Ban, Check, ChevronRight, FolderInput, ShieldAlert, ShieldCheck, Trash2, Undo2 } from "lucide-react"
 import { api, ApiError, type LogEntryData, type UnsubscribeResult } from "@/api"
 import { useApi } from "@/useApi"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Failed, Loading, PageHeader, Unavailable } from "./common"
-import { Result } from "./Log"
+import { Result, SortBadge } from "./Log"
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -26,6 +26,8 @@ export function LogEntryPage() {
   const id = params.get("id") ?? ""
   const { data, error, reload } = useApi<LogEntryData>(`/api/log/entry?id=${encodeURIComponent(id)}`)
   const [fail, setFail] = useState("")
+  const [backMsg, setBackMsg] = useState("")
+  const [backErr, setBackErr] = useState("")
   const crumbs = <p className="mb-1 text-sm text-muted-foreground"><Link to="/log" className="hover:underline">Log</Link> / Entry</p>
 
   if (error?.status === 404 || error?.status === 400)
@@ -47,6 +49,7 @@ export function LogEntryPage() {
         {crumbs}
         <PageHeader title={r.subject === null ? "(subject not stored)" : r.subject || "(no subject)"}>
           <Result r={r} />
+          <SortBadge r={r} />
           {verdict && <Badge variant="secondary">You: {verdict === "keep" ? "not spam" : "spam"}</Badge>}
         </PageHeader>
       </div>
@@ -56,6 +59,25 @@ export function LogEntryPage() {
           <Row label="From"><span className="font-mono text-sm">{r.from_addr}</span></Row>
           <Row label="Received"><time dateTime={new Date(r.ts * 1000).toISOString()}>{r.full_when}</time></Row>
           <Row label="Why">{r.why || r.explain}</Row>
+          {r.sort && (
+            <Row label="Folder">
+              {r.sort.state === "held" ? <>Would have gone to {r.sort.folder}. {r.sort.explain}</>
+                : <>{r.sort.state === "sorted" ? `Sorted into ${r.sort.folder}.` : `Would sort into ${r.sort.folder} (the rule is Log only, or the analyzer is in shadow mode).`}{" "}
+                  <span className="text-muted-foreground">{r.sort.explain}</span></>}
+              {r.sort.can_move_back && !backMsg && (
+                <div className="mt-2">
+                  <Button variant="outline" size="sm" onClick={() => {
+                    setBackErr("")
+                    api.post<{ folder: string }>("/api/log/move-back", { id: r.id }).then(
+                      (x) => setBackMsg(`Moving it back to Inbox within a minute. It won't be sorted again, and after two move-backs this sender isn't sorted into ${x.folder} any more.`),
+                      (e: ApiError) => setBackErr(e.message))
+                  }}><FolderInput /> Move back to Inbox</Button>
+                </div>
+              )}
+              {backMsg && <p role="status" className="mt-2 text-sm text-success">{backMsg}</p>}
+              {backErr && <p role="alert" className="mt-2 text-sm text-destructive">{backErr}</p>}
+            </Row>
+          )}
           <Row label="The AI said">
             {r.label ? (
               <>

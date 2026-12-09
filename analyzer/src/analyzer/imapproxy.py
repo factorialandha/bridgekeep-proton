@@ -30,6 +30,24 @@ again here whatever the analyzer believes:
 * UID MOVE <one uid> INBOX         from AI-Review or AI-Quarantine, only for a
   message this proxy itself moved there (the undo ledger, from COPYUID)
 
+Folder rules (docs/folder-rules.md) add the owner's own folders. The proxy
+reads ``folder-rules.yaml`` itself for every command and validates each rule
+again (folders.load): a name that fails, or names a system or AI folder, is
+off. Only ``Folders/<name>`` is ever sent:
+
+* CREATE <rule folder>             only while live, and only for a rule that is On
+* UID MOVE <one uid> <rule folder> from INBOX, only while live, only for a rule
+  that is On, within the sort caps (``limits.max_sorts_per_day`` and
+  ``limits.max_sorts_per_folder_hour`` from the portal's settings.yaml,
+  counted here on the volume, separately from spam moves; fail closed)
+* SELECT <rule folder>             while there is no PAUSE, for a folder on the
+  rules file or in the undo ledger (so undo works after a rule is turned off)
+* UID MOVE <one uid> INBOX         from that folder, only for a message the
+  ledger recorded in exactly that folder; the entry is used up
+
+Every move back to INBOX, from any folder, counts against an hourly cap of
+500 (``MAX_BACK_PER_HOUR``).
+
 mode.json and PAUSE are read again for every one of these. A uid is one
 number (no ranges, no ``*``, no lists); folder names are compared exactly,
 with no literals and no modified UTF-7. Still never: STORE, EXPUNGE, COPY,
@@ -43,6 +61,7 @@ but this allowlist.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
@@ -58,7 +77,7 @@ from pathlib import Path
 
 import yaml
 
-from . import alerts
+from . import alerts, folders
 from . import mode as modes
 from .config import FOLDER_NAME, RESERVED_FOLDERS, read_secret
 from .imap import tls_context
@@ -73,6 +92,8 @@ MAX_REFUSALS = 3
 MAX_LOGIN_FAILURES = 3
 MAX_MOVES_CEILING = 5000        # the portal's highest setting; the analyzer's own cap is lower
 LEDGER_MAX = 50_000
+MAX_BACK_PER_HOUR = 500         # moves back to INBOX an hour (a bulk undo is at most 500)
+SORT_LIMITS = {"limits.max_sorts_per_day": (300, 0, 5000), "limits.max_sorts_per_folder_hour": (30, 1, 500)}
 REFUSED_ALERT_EVERY = 3600
 
 
@@ -108,6 +129,33 @@ class ProxyConfig:
     @property
     def ai_mailboxes(self) -> tuple[str, str]:
         return self.review_mailbox, self.quarantine_mailbox
+
+    @property
+    def own_folders(self) -> tuple[str, ...]:
+        """The analyzer's own folder names (no Folders/ prefix): never a rule's target."""
+        return tuple(m[len("Folders/"):] for m in self.ai_mailboxes) + ("AI-Digest",)
+
+    def sort_rules(self) -> "folders.Rules":
+        return folders.load(self.portal_dir, self.own_folders)
+
+    def sort_limits(self) -> tuple[int, int]:
+        """(per day, per folder per hour) from the portal's settings.yaml; defaults when unset or odd."""
+        values = {k: d for k, (d, _, _) in SORT_LIMITS.items()}
+        try:
+            raw = folders.read_small(os.path.join(self.portal_dir, "settings.yaml"), 64 * 1024) \
+                if self.portal_dir else None
+            data = yaml.safe_load(raw.decode("utf-8")) if raw else {}
+        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+            data = {}
+        lim = (data or {}).get("limits") if isinstance(data, dict) else None
+        for key, (_, lo, hi) in SORT_LIMITS.items():
+            v = lim.get(key.split(".", 1)[1]) if isinstance(lim, dict) else None
+            if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+                values[key] = v
+        return values["limits.max_sorts_per_day"], values["limits.max_sorts_per_folder_hour"]
+
+    def ledger_folder_ok(self, name: str) -> bool:
+        return name in self.ai_mailboxes or folders.check_mailbox(name, self.own_folders)
 
 
 def load_config(path: str | None = None) -> ProxyConfig:
@@ -178,7 +226,7 @@ _PEEK_RE = re.compile(
 )
 
 
-_MBOX = r'(?:"([A-Za-z0-9 _./-]{1,100})"|([A-Za-z0-9_./-]{1,100}))'
+_MBOX = r'(?:"([A-Za-z0-9 _./-]{1,140})"|([A-Za-z0-9_./-]{1,140}))'
 _UID = r"([1-9][0-9]{0,9})"
 _SELECT_RE = re.compile(rf"SELECT {_MBOX}", re.IGNORECASE)
 _CREATE_RE = re.compile(rf"CREATE {_MBOX}", re.IGNORECASE)
@@ -272,7 +320,8 @@ class LiveState:
         try:
             raw = json.loads((self.dir / "ledger.json").read_text(encoding="utf-8"))
             for item in raw if isinstance(raw, list) else []:
-                if (isinstance(item, list) and len(item) == 3 and item[0] in cfg.ai_mailboxes
+                if (isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
+                        and cfg.ledger_folder_ok(item[0])
                         and all(isinstance(x, int) and not isinstance(x, bool) for x in item[1:])):
                     t = (item[0], item[1], item[2])
                     if t not in self.ledger:
@@ -324,6 +373,58 @@ class LiveState:
             except OSError:
                 return "the move count can't be written"
             return None
+
+    def _count(self, name: str, period: str, limit: int) -> str | None:
+        """One more in this period's count in NAME, or why not (fail closed)."""
+        try:
+            cur = json.loads((self.dir / name).read_text(encoding="utf-8"))
+            if not isinstance(cur, dict):
+                raise ValueError
+        except FileNotFoundError:
+            cur = {}
+        except (OSError, ValueError):
+            return "the count can't be read"
+        n = cur.get("n", 0) if cur.get("period") == period else 0
+        if not isinstance(n, int) or isinstance(n, bool):
+            return "the count can't be read"
+        if n >= limit:
+            return "cap reached"
+        try:
+            self._write(name, {"period": period, "n": n + 1})
+        except OSError:
+            return "the count can't be written"
+        return None
+
+    def take_sort(self, mailbox: str, per_day: int, per_folder_hour: int) -> str | None:
+        """Count one sort into mailbox, against the day and that folder's hour."""
+        with self.lock:
+            hour = time.strftime("%Y-%m-%dT%H", time.gmtime(self.clock()))
+            key = "sort-" + hashlib.sha256(mailbox.encode()).hexdigest()[:16] + ".json"
+            # Check the hour first without counting, so a full folder never uses up the day.
+            try:
+                cur = json.loads((self.dir / key).read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                cur = {}
+            except (OSError, ValueError):
+                return "the sort count can't be read"
+            if isinstance(cur, dict) and cur.get("period") == hour and isinstance(cur.get("n"), int) \
+                    and cur["n"] >= per_folder_hour:
+                return "hourly sort cap for this folder reached"
+            why = self._count("sorts.json", self._day(), per_day)
+            if why:
+                return f"daily sort {why}"
+            why = self._count(key, hour, per_folder_hour)
+            return f"hourly sort {why}" if why else None
+
+    def take_back(self) -> str | None:
+        with self.lock:
+            why = self._count("back.json", time.strftime("%Y-%m-%dT%H", time.gmtime(self.clock())),
+                              MAX_BACK_PER_HOUR)
+            return f"move-back {why}" if why else None
+
+    def in_ledger(self, mailbox: str) -> bool:
+        with self.lock:
+            return any(t[0] == mailbox for t in self.order)
 
     def remember(self, mailbox: str, uidvalidity: int, uid: int) -> None:
         with self.lock:
@@ -550,6 +651,9 @@ class Session:
         if verb in LIVE_VERBS:
             return self._live(tag, verb, text)
         try:
+            if self.selected is not None and self.selected[0] != "INBOX" and verb in ("UID FETCH", "UID SEARCH"):
+                # An AI or sort folder is opened only to move mail back: never read what is in it.
+                raise Refused(f"{verb} in {self.selected[0]}")
             command = check_authenticated(text, self.cfg.folders)
         except Refused as e:
             self.send(tag + b" NO [CANNOT] not allowed by the analyzer proxy\r\n")
@@ -587,7 +691,7 @@ class Session:
         if name == "INBOX":
             if not self._is_live():
                 raise Refused("SELECT INBOX outside live mode")
-        elif name in self.cfg.ai_mailboxes:
+        elif name in self.cfg.ai_mailboxes or self._sort_folder_known(name):
             if self._paused():
                 raise Refused("SELECT while paused")
         else:
@@ -605,13 +709,20 @@ class Session:
             self.selected = (name, seen[-1])
         return status != b"BYE"
 
+    def _sort_folder_known(self, name: str) -> bool:
+        """A folder on the rules file (any state), or one the ledger still has mail in."""
+        if not folders.check_mailbox(name, self.cfg.own_folders):
+            return False
+        return name in self.cfg.sort_rules().mailboxes() or (
+            self.live_state is not None and self.live_state.in_ledger(name))
+
     def _create(self, tag: bytes, text: str) -> bool:
         m = _CREATE_RE.fullmatch(text)
         if not m:
             raise Refused("CREATE syntax")
         name = m.group(1) or m.group(2)
-        if name not in self.cfg.ai_mailboxes:
-            raise Refused("CREATE of a folder that is not an AI folder")
+        if name not in self.cfg.ai_mailboxes and name not in self.cfg.sort_rules().on_mailboxes():
+            raise Refused("CREATE of a folder that is not an AI folder or a folder rule that is On")
         if not self._is_live():
             raise Refused("CREATE outside live mode")
         return self.upstream.relay(tag, f'CREATE "{name}"', self.client) != b"BYE"
@@ -644,11 +755,34 @@ class Session:
                 else:
                     log.warning("Bridge sent no COPYUID for a move; that message can't be moved back automatically")
             return status != b"BYE"
-        if src in self.cfg.ai_mailboxes and dest == "INBOX":
+        if src == "INBOX" and dest in self.cfg.sort_rules().on_mailboxes():
+            if not self._is_live():
+                raise Refused("UID MOVE outside live mode")
+            why = self.live_state.take_sort(dest, *self.cfg.sort_limits())
+            if why:
+                raise Refused(f"UID MOVE: {why}")
+            got_s: list[tuple[int, int]] = []
+
+            def watch_s(line: bytes) -> None:
+                mm = _COPYUID_RE.search(line)
+                if mm and int(mm.group(2)) == uid:
+                    got_s.append((int(mm.group(1)), int(mm.group(3))))
+
+            status = self.upstream.relay(tag, f'UID MOVE {uid} "{dest}"', self.client, watch_s)
+            if status == b"OK":
+                if got_s:
+                    self.live_state.remember(dest, *got_s[-1])
+                else:
+                    log.warning("Bridge sent no COPYUID for a sort; that message can't be moved back automatically")
+            return status != b"BYE"
+        if dest == "INBOX" and (src in self.cfg.ai_mailboxes or self.cfg.ledger_folder_ok(src)):
             if self._paused():
                 raise Refused("UID MOVE while paused")
             if not self.live_state.knows(src, validity, uid):
                 raise Refused("UID MOVE back of a message this proxy did not move")
+            why = self.live_state.take_back()
+            if why:
+                raise Refused(f"UID MOVE: {why}")
             status = self.upstream.relay(tag, f"UID MOVE {uid} INBOX", self.client)
             if status == b"OK":
                 self.live_state.forget(src, validity, uid)

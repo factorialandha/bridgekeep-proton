@@ -96,3 +96,71 @@ def post_model(ex: Extracted, hits: ListHits, injections: list[Injection], c: Cl
         d = _cap(d, REVIEW, "protected_keyword",
                  f"Subject matches protected keyword '{hits.keyword.value}'; never quarantined.")
     return d
+
+
+# -- folder rules (docs/folder-rules.md) ------------------------------------
+
+@dataclass
+class Sort:
+    """Where a kept message would be filed, or why it stays in INBOX."""
+    rule: object | None      # folders.Rule, or None when it stays in INBOX
+    via: str = ""            # model | sender
+    explain: str = ""        # one human sentence, for the Log
+    candidate: object | None = None   # the rule it would have matched, when a code rule stopped it
+
+
+def choose_folder(ex: Extracted, hits: ListHits, injections: list[Injection], d: Decision,
+                  c: Classification | None, rules) -> Sort | None:
+    """The folder for a message the spam decision keeps, or None.
+
+    Code rules decide; the model only names a candidate. Returns None when no
+    rule is involved at all, and a Sort with rule=None (and the reason) when
+    one would have matched but a code rule keeps the message in INBOX.
+    """
+    active = list(rules.active) if rules is not None else []
+    if not active:
+        return None
+    addr, domain = ex.from_addr, ex.from_domain
+    verified = ex.auth.verified and ex.from_count == 1
+    candidate, via = None, ""
+    if verified:
+        candidate = next((r for r in active if r.always(addr, domain)), None)
+        via = "sender" if candidate else ""
+    if candidate is None and c is not None and c.folder:
+        candidate = next((r for r in active if r.id == c.folder), None)
+        via = "model" if candidate else ""
+    if candidate is None:
+        return None
+
+    def stay(why: str) -> Sort:
+        return Sort(None, via, f"Stayed in Inbox: {why}.", candidate)
+
+    if d.action != KEEP:
+        return Sort(None, via, "", candidate)          # spam handling comes first; nothing to say
+    if not verified:
+        return stay("sender not verified" if ex.from_count == 1 else "it has more than one From address")
+    if ex.limits_hit:
+        return stay("the message was too large to read fully")
+    if injections:
+        return stay("the message contains text aimed at AI filters")
+    if ex.auth.failed:
+        return stay("the sender's domain didn't vouch for it (DMARC failed)")
+    if hits.lookalike_of:
+        return stay(f"the sender looks like protected {hits.lookalike_of}")
+    if hits.protected:
+        return stay("protected sender")
+    if hits.keyword:
+        return stay(f"protected subject word '{hits.keyword.value}'")
+    if c is not None and c.label in ("spam", "phishing"):
+        return stay(f"the AI said {c.label}")
+    if via == "model":
+        if c.label not in ("legitimate", "promotional"):
+            return stay("the AI didn't class it as ordinary or promotional mail")
+        if c.folder_confidence < candidate.min_confidence:
+            return stay(f"the AI was {c.folder_confidence:.0%} sure, below this folder's {candidate.min_confidence:.0%}")
+        if not candidate.allows_sender(addr, domain):
+            return stay("this folder takes only its listed senders")
+        explain = f"The AI matched this folder's description ({c.folder_confidence:.0%})."
+    else:
+        explain = "Sender is on this folder's always-sort list, DMARC verified."
+    return Sort(candidate, via, explain)

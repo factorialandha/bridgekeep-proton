@@ -176,6 +176,13 @@ def register(app, ctx, render, admin_only, step_up, analyzer_health=None, settin
     @step_up
     def save_analyzer_settings(req: Request) -> Response:
         vals, raw = _form_values(req)
+        # The folder-rule limits live on the Folders page, not this form: keep them.
+        for k in ("limits.max_sorts_per_day", "limits.max_sorts_per_folder_hour"):
+            if not raw.get(k):
+                try:
+                    vals[k] = cfg.settings()[k]
+                except ConfigError:
+                    vals[k] = SETTINGS[k][3]
         try:
             changed = cfg.save_settings(vals)
         except ConfigError:

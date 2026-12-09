@@ -29,8 +29,8 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from .classify import (SCHEMA, SYSTEM_PROMPT, Classification, ClassifyError, build_user_message,
-                       validate)
+from .classify import (Classification, ClassifyError, _validate, build_user_message,
+                       prompt_and_schema)
 
 PROVIDERS = ("anthropic", "openai", "gemini", "local")
 # The one host each hosted vendor may be reached on (the egress allowlist).
@@ -152,11 +152,13 @@ class HTTPClassifier:
         self._connection = connection   # tests
 
     # -- wire formats -----------------------------------------------------
-    def _request(self, fields: dict, context: list[str] | None) -> tuple[str, dict, dict]:
+    def _request(self, fields: dict, context: list[str] | None,
+                 folders: list[tuple[str, str, str]] | None = None) -> tuple[str, dict, dict]:
         user = build_user_message(fields, context=context)
+        system, schema = prompt_and_schema(folders)   # today's prompt when there are no folders
         if self.provider == "gemini":
             path = f"{self.ep.path}/models/{self.model}:generateContent"
-            body = {"systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            body = {"systemInstruction": {"parts": [{"text": system}]},
                     "contents": [{"role": "user", "parts": [{"text": user}]}],
                     "generationConfig": {"responseMimeType": "application/json",
                                          "maxOutputTokens": MAX_OUTPUT_TOKENS, "temperature": 0}}
@@ -164,10 +166,10 @@ class HTTPClassifier:
         else:
             path = f"{self.ep.path}/chat/completions"
             body = {"model": self.model, "temperature": 0,
-                    "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                    "messages": [{"role": "system", "content": system},
                                  {"role": "user", "content": user}],
                     "response_format": {"type": "json_schema",
-                                        "json_schema": {"name": "triage", "strict": True, "schema": SCHEMA}}}
+                                        "json_schema": {"name": "triage", "strict": True, "schema": schema}}}
             body["max_completion_tokens" if self.provider == "openai" else "max_tokens"] = MAX_OUTPUT_TOKENS
             headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
         return path, body, headers
@@ -230,8 +232,9 @@ class HTTPClassifier:
         finally:
             conn.close()
 
-    def classify(self, fields: dict, context: list[str] | None = None) -> Classification:
-        path, body, headers = self._request(fields, context)
+    def classify(self, fields: dict, context: list[str] | None = None,
+                 folders: list[tuple[str, str, str]] | None = None) -> Classification:
+        path, body, headers = self._request(fields, context, folders)
         status, raw = self._post(path, body, headers)
         if status in (429,):
             raise ClassifyError("rate limited")
@@ -249,8 +252,8 @@ class HTTPClassifier:
             err.tokens = tokens  # type: ignore[attr-defined]
             raise err
         try:
-            label, conf, reason = validate(text)
+            label, conf, reason, folder, fconf = _validate(text, [f[0] for f in folders or []])
         except ClassifyError as e:
             e.tokens = tokens  # type: ignore[attr-defined]
             raise
-        return Classification(label, conf, reason, self.model, *tokens)
+        return Classification(label, conf, reason, self.model, *tokens, folder=folder, folder_confidence=fconf)

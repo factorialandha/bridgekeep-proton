@@ -28,7 +28,10 @@ def _row(r) -> dict:
         "subject": r["subject"], "label": r["label"] or "", "confidence": r["confidence"],
         "reason": r["reason"] or "", "model": r["model"] or "", "prompt_version": r["prompt_version"] or "",
         "verified": bool(r["verified"]), "injections": [str(i)[:200] for i in injections][:20],
-        "error": r["error"] or "", "moved_to": "", "moved_back": False,
+        "error": r["error"] or "", "moved_to": "", "moved_back": False, "sorted": False,
+        # Folder rules (analyzer PR #6); older databases have no such columns.
+        **{k: (str(r[k])[:300] if k in r.keys() and r[k] is not None else "")
+           for k in ("sort_rule", "sort_folder", "sort_state", "sort_explain")},
     }
 
 
