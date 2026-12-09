@@ -108,6 +108,7 @@ Run `./bridgekeep doctor` first: it prints a fix for each problem it finds.
 - **"This checkout is on the system drive":** clone it onto a dataset under
   `/mnt/` instead.
 - **The mail network won't start (`Pool overlaps`):** another app already uses
-  `172.31.253.0/24`, which Bridgekeep uses for its private mail network.
+  `172.31.253.0/24`, which Bridgekeep uses for its private mail network, or,
+  with mail apps turned on, `172.31.252.0/24` or `172.31.251.0/24`.
   Setup and the portal can't change that range yet, so please open an issue
   if you hit this.

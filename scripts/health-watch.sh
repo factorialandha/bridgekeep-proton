@@ -17,7 +17,9 @@
 #
 # Apart from applying an API key or webhook the admin portal asked for
 # (scripts/secret-requests.sh, which may restart the analyzer for a new key)
-# and one config fix-up below (also restarting the analyzer once), it never
+# turning mail apps on the network on or off when the portal asked
+# (scripts/mail-apps.sh, which restarts Bridge once), keeping that relay
+# running while it is on, and one config fix-up below (also restarting the analyzer once), it never
 # changes anything: no restarts, no deploys.
 #
 # Services paused with ./bridgekeep stop (listed in state/paused) are not
@@ -72,6 +74,10 @@ if ! { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }; then
   notify health_failed "Docker is not running"
   exit 0
 fi
+
+# 1c. Mail apps on the network: keep the relay running while it's on, and
+# the portal's status file (address, ports, certificate) current.
+[[ -f scripts/mail-apps.sh ]] && { bash scripts/mail-apps.sh sync 2>&1 | sed 's/^/  /'; }
 
 # 2. Container health. state/watch-<service>: consecutive bad rounds.
 health() { # SERVICE -> healthy | unhealthy | starting | exited | ... | absent

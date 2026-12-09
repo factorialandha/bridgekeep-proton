@@ -23,6 +23,7 @@ from . import (
     auth,
     broker,
     hoststatus,
+    mail_apps,
     sources,
     status_model,
     totp,
@@ -977,6 +978,89 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
         if body(req).get("confirm") is not True:
             return api_error(400, "Confirm signing out first. Mail stops until you sign in again.")
         return to_broker(req, "/logout", {}, "proton: signed out")
+
+    # --- mail apps on the network (docs/mail-apps.md) ------------------------
+    # The switch goes through the host's drop box; the host restarts Bridge and
+    # starts the TLS-only relay. Turning it on needs step-up; off is the safe
+    # direction. The password comes from the broker, only while it's on, only
+    # within REVEAL_WINDOW of a password check, and every showing is audited.
+    REVEAL_WINDOW = 120
+
+    def mail_apps_view() -> dict:
+        v = mail_apps.state(account.host_status_dir, drop.pending("mail_apps"))
+        v["writable"] = drop.writable()
+        v["when_text"] = when(v["when"]) if v["when"] else ""
+        v["since_text"] = when(v["since"]) if v["since"] else ""
+        try:
+            st = brk().status()
+            v["account"] = st["account"] if st["state"] == "signed_in" else ""
+        except broker.Unavailable:
+            v["account"] = ""
+        return v
+
+    @app.route("GET", "/api/mail-apps")
+    @api_admin
+    def mail_apps_get(req: Request) -> Response:
+        return json_response(200, mail_apps_view())
+
+    @app.route("POST", "/api/mail-apps")
+    def mail_apps_set(req: Request) -> Response:
+        if not signed_in(req):
+            return api_error(401, SIGNED_OUT, signed_out=True)
+        b = body(req)
+        if not isinstance(b.get("on"), bool):
+            return api_error(400, "Say whether to turn it on or off.")
+        on = b["on"]
+        address = b.get("address") or ""
+        if on and address and (not isinstance(address, str)
+                               or address not in mail_apps.state(account.host_status_dir, False)["addresses"]):
+            return api_error(400, "Choose one of this computer's home-network addresses.")
+        if on:
+            if b.get("confirm") is not True:
+                return api_error(400, "Confirm that devices on your network may reach your mail.")
+            if time.time() - req.session.reauth_at > s.reauth_window:
+                return api_error(401, STEP_UP, step_up=True)
+        try:
+            drop.request_mail_apps(on, address if on else "")
+        except DropError as e:
+            return api_error(400, str(e))
+        db.audit(f"mail apps on the network: {'on' if on else 'off'} requested", target=address if on else "", ip=req.ip)
+        return json_response(200, mail_apps_view())
+
+    @app.route("POST", "/api/mail-apps/password")
+    @api_admin
+    def mail_apps_password(req: Request) -> Response:
+        # Always a fresh password check, not the usual 5-minute window.
+        if time.time() - req.session.reauth_at > REVEAL_WINDOW:
+            return api_error(401, STEP_UP, step_up=True)
+        if not mail_apps.state(account.host_status_dir, False)["on"]:
+            return api_error(409, "Turn on mail apps on your network first.")
+        try:
+            user, pw = broker.app_password(s.broker_socket)
+        except broker.Unavailable as e:
+            db.audit("mail apps: password shown", ip=req.ip, result="error")
+            return api_error(503, str(e))
+        except broker.Refused as e:
+            db.audit("mail apps: password shown", ip=req.ip, result="refused")
+            msg = {404: "Bridge has no saved password yet. Sign in on the Proton account page, or wait 5 minutes "
+                        "after signing in on the host.",
+                   409: "Bridge isn't ready to share it: mail apps are still turning on, or a sign-in is running. "
+                        "Try again in a minute.",
+                   429: "The password was shown too many times this hour. Try again later."}.get(
+                e.code, "The sign-in service refused. Check the Status page.")
+            return api_error(e.code if e.code in (404, 409, 429) else 502, msg)
+        db.audit("mail apps: password shown", target=user, ip=req.ip)
+        drop.mail_apps_password_shown()   # Discord hears of it too (host, best effort)
+        return json_response(200, {"username": user, "password": pw})
+
+    @app.route("GET", "/api/mail-apps/cert")
+    @api_admin
+    def mail_apps_cert(req: Request) -> Response:
+        pem = mail_apps.cert(account.host_status_dir) if mail_apps.state(account.host_status_dir, False)["on"] else None
+        if pem is None:
+            return api_error(404, "There's no certificate yet. It appears a minute after mail apps are turned on.")
+        return Response(200, pem, "application/x-x509-ca-cert",
+                        headers={"Content-Disposition": 'attachment; filename="bridgekeep-mail.crt"'})
 
     # --- audit --------------------------------------------------------------
 

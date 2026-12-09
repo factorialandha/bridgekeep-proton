@@ -39,6 +39,7 @@ Bridge and the portal. Requests are HTTP/1.1 with JSON bodies.
 | `POST /mailbox-password` | `{password}` | |
 | `POST /human-verification` | `{}` after you've finished the page at `hv_url` | |
 | `POST /logout`, `POST /cancel` | `{}` | |
+| `POST /app-password` | `{}` | `{username, password}`: see below |
 
 `state` is one of `signed_out`, `signing_in`, `waiting_2fa`,
 `waiting_mailbox_password`, `waiting_human`, `signed_in` or `error`. Every
@@ -68,10 +69,21 @@ Error codes:
 - Fields go to the CLI's input, so control characters are refused. That
   stops a value from smuggling a second command in.
 - The broker never returns, logs or stores your Proton password, the 2FA
-  code, the mailbox password, the Bridge password, or anything the CLI
-  prints. The CLI's output stays inside the broker. Only Bridge's own log
+  code, the mailbox password, or anything the CLI prints. It returns the
+  Bridge password only through `/app-password`, as described below. The CLI's output stays inside the broker. Only Bridge's own log
   lines reach `docker logs`.
 - Limits: 5 sign-ins per 15 minutes, and 5 codes per sign-in.
+
+## The password for mail apps
+
+`POST /app-password` is the one request that returns the Bridge password, so
+the admin can type it into a mail app ([mail-apps.md](mail-apps.md)). It
+answers only while mail apps on the network are on (the host sets
+`MAIL_APPS=on`, which compose passes as `BROKER_APP_PASSWORD`), at most 10
+times an hour (429 after that), never during a sign-in (409), and 404 while
+no password is saved. It reads the saved files without following links. The
+portal asks only within 2 minutes of a password check, audits each showing,
+and never stores it. With mail apps off it answers 409 and nothing else.
 
 Tests: `tests/broker.sh` (CI job `broker`) runs the broker against the same
 stand-in for Bridge's CLI that `tests/signin.sh` uses.

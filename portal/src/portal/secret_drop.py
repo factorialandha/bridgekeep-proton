@@ -96,6 +96,20 @@ class SecretDrop:
         finally:
             body = key = ""
 
+    def request_mail_apps(self, on: bool, address: str = "") -> str:
+        """Turn mail apps on the network on or off (scripts/mail-apps.sh on the
+        host). address: one of the host's home-network addresses it offered."""
+        if address and not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){3}", address):
+            raise DropError("Not a request the portal can make.")
+        return self._write("mail_apps", "on" if on else "off", f"address={address}\n" if on and address else "")
+
+    def mail_apps_password_shown(self) -> None:
+        """Ask the host to alert Discord that the password was shown. Best effort."""
+        try:
+            self._write("mail_apps_shown", "shown", "")
+        except DropError:
+            pass
+
     def _write(self, name: str, action: str, body: str) -> str:
         if "\r" in body or len(body) > 900:
             raise DropError("Not a request the portal can make.")

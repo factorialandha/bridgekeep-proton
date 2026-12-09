@@ -278,6 +278,7 @@ Details: [docs/alerts.md](docs/alerts.md).
 | `./bridgekeep status` | Health, signed-in address, sync progress, storage, portal address, updates |
 | `./bridgekeep doctor` | Rerun the checks and print a fix for each failure |
 | `./bridgekeep credentials` | Show the IMAP/SMTP username and password once |
+| `./bridgekeep mail-apps on\|off\|status` | Let mail apps on your home network use Bridge, TLS only ([docs/mail-apps.md](docs/mail-apps.md)) |
 | `./bridgekeep relogin` | Sign in to Proton again after an expired session |
 | `./bridgekeep logs` | Follow Bridge's log |
 | `./bridgekeep update` | Check for, build and test a new Bridge now (doesn't install it) |

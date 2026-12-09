@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.." || exit 1
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf -- "$work"' EXIT
 (cd tests/signin && go build -buildvcs=false -o "$work/mockbridge" .) || exit 1
-(cd broker && go vet ./... && go build -buildvcs=false -o "$work/broker" .) || exit 1
+(cd broker && go vet ./... && go test -count=1 ./... && go build -buildvcs=false -o "$work/broker" .) || exit 1
 
 # Bridge stand-in: --cli is the mock CLI; anything else is the daemon, which
 # just waits (and says so in a file, so we can see it stop and start).

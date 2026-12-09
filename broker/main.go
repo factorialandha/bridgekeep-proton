@@ -20,12 +20,16 @@
 //	POST /human-verification     {}
 //	POST /logout                 {}
 //	POST /cancel                 {}
+//	POST /app-password           {} -> {username, password}, only with BROKER_APP_PASSWORD=on
 //
 // Every POST answers with Status. 400 bad field, 403 wrong peer, 409 step
 // doesn't match the state, 413 body over 4 KiB, 429 rate-limited.
 //
 // Never logged, never returned: the Proton password, the 2FA code, the
-// mailbox password, the Bridge password, and any CLI output.
+// mailbox password and any CLI output. The Bridge password is returned by
+// /app-password only, and only while mail apps on the network are turned on
+// (the host sets BROKER_APP_PASSWORD=on with them), at most 10 times an hour;
+// the portal asks for it only after a fresh step-up, and audits it.
 package main
 
 import (
@@ -86,6 +90,7 @@ type config struct {
 	bridge   string
 	runArgs  []string
 	logLevel string
+	appPass  bool // BROKER_APP_PASSWORD=on: mail apps on the network are turned on
 }
 
 // answer is what a waiting step gets from the portal (or a cancel).
@@ -103,6 +108,7 @@ type broker struct {
 	answers  chan answer
 	busy     bool // a sign-in or sign-out is running
 	logins   []time.Time
+	reveals  []time.Time // /app-password answers in the last hour
 	codes    int
 	daemon   *exec.Cmd
 	exited   chan struct{} // closed when the current daemon has exited
@@ -113,6 +119,10 @@ type broker struct {
 func main() {
 	log.SetFlags(0)
 	log.SetPrefix("[broker] ")
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "relay") {
+		log.SetPrefix("[mail-apps] ")
+		os.Exit(relayMain(os.Args[1:]))
+	}
 	cfg := config{
 		socket:   env("BROKER_SOCKET", "/run/broker/broker.sock"),
 		gid:      envInt("BROKER_GID", -1),
@@ -122,6 +132,7 @@ func main() {
 		bridge:   env("BRIDGE_BIN", "/usr/local/lib/proton-bridge/bridge"),
 		runArgs:  strings.Fields(env("BRIDGE_RUN_ARGS", "--noninteractive")),
 		logLevel: env("BRIDGE_LOG_LEVEL", "info"),
+		appPass:  env("BROKER_APP_PASSWORD", "off") == "on",
 	}
 	for _, f := range strings.Fields(strings.ReplaceAll(env("BROKER_PEER_UIDS", "10003"), ",", " ")) {
 		if n, err := strconv.Atoi(f); err == nil {
@@ -277,6 +288,7 @@ func (b *broker) routes() http.Handler {
 	mux.HandleFunc("/human-verification", b.handle(http.MethodPost, b.step(WaitingHuman, "", nil)))
 	mux.HandleFunc("/logout", b.handle(http.MethodPost, b.logout))
 	mux.HandleFunc("/cancel", b.handle(http.MethodPost, b.cancel))
+	mux.HandleFunc("/app-password", b.appPassword)
 	return mux
 }
 
@@ -373,6 +385,76 @@ var codeRE = regexp.MustCompile(`^[0-9]{6,8}$`)
 func validCode(s string) bool    { return codeRE.MatchString(s) }
 func validSecret(s string) bool  { return len(s) <= 1024 }
 func validAddress(s string) bool { return len(s) <= 320 && !strings.ContainsAny(s, " \t") }
+
+// --- the password for mail apps ----------------------------------------------
+
+const revealsPerHour = 10
+
+// appPassword answers with the Bridge password and username, so the admin can
+// type them into a mail app. Off unless the host turned mail apps on.
+func (b *broker) appPassword(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if uid, _ := r.Context().Value(peerKey{}).(int); !b.cfg.peers[uid] {
+		writeErr(w, &httpErr{code: http.StatusForbidden, msg: "not allowed"})
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, &httpErr{code: http.StatusMethodNotAllowed, msg: "method not allowed"})
+		return
+	}
+	if !b.cfg.appPass {
+		writeErr(w, &httpErr{code: http.StatusConflict, msg: "mail apps on the network are off"})
+		return
+	}
+	b.mu.Lock()
+	now := time.Now()
+	kept := b.reveals[:0]
+	for _, t := range b.reveals {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	b.reveals = kept
+	if len(b.reveals) >= revealsPerHour {
+		wait := time.Hour - now.Sub(b.reveals[0])
+		b.mu.Unlock()
+		writeErr(w, &httpErr{code: http.StatusTooManyRequests, msg: "shown too often; try again later", wait: wait})
+		return
+	}
+	busy := b.busy
+	b.mu.Unlock()
+	if busy {
+		writeErr(w, &httpErr{code: http.StatusConflict, msg: "a sign-in is running"})
+		return
+	}
+	user, uerr := readSmall(filepath.Join(b.cfg.credDir, "bridge_username"))
+	pass, perr := readSmall(filepath.Join(b.cfg.credDir, "bridge_password"))
+	user, pass = clean(user), strings.TrimSpace(pass)
+	if uerr != nil || perr != nil || user == "" || pass == "" || hasControl(pass) {
+		writeErr(w, &httpErr{code: http.StatusNotFound, msg: "no saved Bridge password"})
+		return
+	}
+	b.mu.Lock()
+	b.reveals = append(b.reveals, now)
+	b.mu.Unlock()
+	log.Printf("gave the portal the password for mail apps")
+	_ = json.NewEncoder(w).Encode(map[string]string{"username": user, "password": pass})
+}
+
+// readSmall reads a regular file of at most 4 KiB, never through a link.
+func readSmall(path string) (string, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || st.Size() > maxBody {
+		return "", errors.New("not a small regular file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxBody))
+	return string(b), err
+}
 
 // --- actions ----------------------------------------------------------------
 

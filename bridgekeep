@@ -21,6 +21,8 @@
 #   ./bridgekeep watch        the 5-minute health check (alerts, portal Status page):
 #                             install it if missing, then run one round now
 #   ./bridgekeep alerts       Discord alerts: on (paste a webhook) | off | test
+#   ./bridgekeep mail-apps    phone and desktop mail apps on your network (IMAP/SMTP, TLS only):
+#                             on [ADDRESS] | off | status (the portal's Mail apps page does the same)
 #
 # On a Proxmox VE host, every command runs in a Debian container that setup
 # makes for Bridgekeep (deploy/proxmox/proxmox.sh; ./bridgekeep shell opens it).
@@ -847,6 +849,24 @@ cmd_alerts() {
     *)    say "usage: ./bridgekeep alerts [on|off|test]"; exit 2 ;;
   esac
 }
+# Mail apps on your network (docs/mail-apps.md, scripts/mail-apps.sh).
+cmd_mail_apps() {
+  load_env
+  local m=(as_root env BRIDGEKEEP_SECRETS="$SECRETS" bash scripts/mail-apps.sh)
+  case ${1:-status} in
+    on)     "${m[@]}" on "${2:-}" && "${m[@]}" status
+            say "  Username and password: the portal's Mail apps page, or ./bridgekeep credentials" ;;
+    off)    "${m[@]}" off ;;
+    status) "${m[@]}" status ;;
+    *)      say "usage: ./bridgekeep mail-apps [on [ADDRESS]|off|status]"; exit 2 ;;
+  esac
+}
+status_mail_apps() {
+  [[ $(env_get MAIL_APPS) == on ]] || return 0
+  local up=down
+  docker compose --profile mail-apps ps -q mail-apps 2>/dev/null | grep -q . && up="${G}up${N}"
+  printf '%-14s %s\n' "Mail apps" "$up: IMAP $(env_get MAIL_APPS_ADDRESS):$(env_get MAIL_APPS_IMAP_PORT), SMTP $(env_get MAIL_APPS_ADDRESS):$(env_get MAIL_APPS_SMTP_PORT) (SSL/TLS)"
+}
 update_scheduled() {
   if is_truenas; then midclt call cronjob.query 2>/dev/null | grep -q 'Bridgekeep auto-update'
   elif [[ -f /etc/systemd/system/bridgekeep-update.timer ]]; then systemctl is-enabled bridgekeep-update.timer >/dev/null 2>&1
@@ -1066,6 +1086,7 @@ cmd_status() {
     status_settings
   else printf '%-14s %s\n' "Analyzer" "not set up"; fi
   status_portal
+  status_mail_apps
   local paused; paused=$(as_root cat "$(paused_file)" 2>/dev/null | tr -cd '[:alnum:]_\n-' | tr '\n' ' ' || true)
   if [[ -n ${paused// /} ]]; then
     printf '%-14s %s\n' "Paused" "${Y}${paused% }${N}: no alerts for these while they're stopped (./bridgekeep start)"
@@ -1339,6 +1360,7 @@ case ${1:-help} in
   watch)       cmd_watch ;;
   stop|start)  cmd_stop_start "$@" ;;
   alerts)      shift; cmd_alerts "$@" ;;
+  mail-apps)   shift; cmd_mail_apps "$@" ;;
   help|-h|--help) usage 2 ;;
   *) say "unknown command '$1'"; usage 4; exit 2 ;;
 esac

@@ -101,6 +101,13 @@ in again here if Proton ends the session, with your password, two-factor code
 and mailbox password if you have one. Your Proton password goes straight to
 Bridge; the portal never stores it.
 
+### Mail apps
+
+Turns on mail apps on your home network (phone and desktop mail apps using
+Bridge's IMAP and SMTP, TLS only), shows the settings to type into them, the
+certificate's fingerprint, and Bridge's password after you confirm your
+portal password. See [mail-apps.md](mail-apps.md).
+
 ### Settings
 
 - **Access:** who can open the portal, its addresses, and its certificate

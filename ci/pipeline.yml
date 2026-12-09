@@ -35,12 +35,12 @@ jobs:
     image: golang@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0  # golang:1.26-bookworm
     script: GOTOOLCHAIN=local tests/broker.sh
 
-  # Discord alerts and the portal's secret drop box against a stand-in for curl: no network, no webhook.
+  # Discord alerts, the portal's secret drop box and mail apps on the network, against stand-ins for curl and docker: no network, no webhook.
   notify:
     runs-on: linux
     timeout: 5m
     image: golang@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0  # golang:1.26-bookworm
-    script: tests/notify.sh && tests/secret-requests.sh
+    script: tests/notify.sh && tests/secret-requests.sh && tests/mail-apps.sh
 
   # ./bridgekeep on a Proxmox VE host (deploy/proxmox/proxmox.sh) against
   # stand-ins for pct, pvesm and pveam: no Proxmox, no containers, no network.

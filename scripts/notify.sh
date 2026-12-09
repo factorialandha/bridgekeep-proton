@@ -23,6 +23,7 @@
 #   secret_changed   the API key or webhook was changed from the portal
 #   analyzer_mode_changed  the analyzer switched between shadow (log only) and live (moves mail)
 #   move_cap         live mode reached its daily limit of moves; log only until tomorrow
+#   mail_apps_changed  mail apps on the network: on, off, failed, or their password shown
 #   imap_refused     in live mode, the IMAP proxy refused an analyzer command (a bug or tampering)
 #   sort_cap         folder rules reached a daily or per-folder hourly limit; mail stays in Inbox
 #   folder_rule_on   a folder rule was switched On (or edited while On)
@@ -92,11 +93,17 @@ message() { # EVENT DETAIL -> the text, or nothing for an unknown event
     imap_refused)     echo "The analyzer tried something its mail proxy doesn't allow${d:+ ($d)}. That means a bug or tampering. Switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
     sort_cap)         echo "Folder sorting reached a limit${d:+: $d}. Mail stays in Inbox meanwhile. Check the portal's Folders page." ;;
     folder_rule_on)   echo "Folder rule changed${d:+: $d}. If you didn't do this, set it to Off on the portal's Folders page." ;;
+    mail_apps_changed) case $2 in   # fixed sentences only: on | off | failed | shown
+        on)     echo "Mail apps on your home network are on: devices at home can now reach your mail with Bridge's password. If you didn't do this, turn them off on the portal's Mail apps page." ;;
+        off)    echo "Mail apps on your home network are off." ;;
+        failed) echo "Mail apps on your home network didn't turn on. The portal's Mail apps page says why." ;;
+        shown)  echo "Bridge's password for mail apps was shown in the admin portal. If this wasn't you, change the portal password and turn mail apps off on the Mail apps page." ;;
+      esac ;;
     secret_changed)   echo "Changed from the admin portal: ${d:-a secret}. If this wasn't you, change the portal password and on the host run: ./bridgekeep doctor" ;;
     test)             echo "Test message: Bridgekeep alerts reach this channel." ;;
   esac
 }
-remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; daily_digest|test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|folder_rule_on) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
+remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; daily_digest|test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|folder_rule_on|mail_apps_changed) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
 allowed_from() { # SPOOL_NAME EVENT
   case $1:$2 in
     analyzer:budget_cap|analyzer:login_expired|analyzer:health_failed|analyzer:health_recovered) return 0 ;;
@@ -154,9 +161,9 @@ send() {
   # Rate cap: timestamps of what went out in the last hour.
   touch "$state/sent"
   awk -v t=$((now - 3600)) '$1 > t' "$state/sent" >"$state/sent.tmp" && mv "$state/sent.tmp" "$state/sent"
-  # secret_changed and a mode change always go out: a change you didn't make must never be capped away.
+  # secret_changed, a mode change and mail apps on/off always go out: a change you didn't make must never be capped away.
   # The digest has its own caps (scripts/digest.sh) and never uses up real alerts.
-  if [[ $ev != secret_changed && $ev != analyzer_mode_changed && $ev != daily_digest ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
+  if [[ $ev != secret_changed && $ev != analyzer_mode_changed && $ev != mail_apps_changed && $ev != daily_digest ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
     say "already sent $MAX_PER_HOUR alerts this hour; '$ev' was only logged: $text"; return 0
   fi
   if post "$url" "$text"; then
