@@ -1,2 +1,0 @@
-anthropic<3,>=2.6
-PyYAML<7,>=6
