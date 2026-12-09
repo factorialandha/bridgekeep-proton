@@ -13,6 +13,8 @@
 # `./bridgekeep status`) runs at most every LOGIN_CHECK_MINUTES (default 30);
 # Bridge refusing the saved password raises login_expired.
 #
+# It also sends the daily Discord digest when it's due (scripts/digest.sh).
+#
 # Apart from applying an API key or webhook the admin portal asked for
 # (scripts/secret-requests.sh, which may restart the analyzer for a new key)
 # and one config fix-up below (also restarting the analyzer once), it never
@@ -156,6 +158,9 @@ if $bridge_ok && { [[ ! -f $last ]] || (( $(date +%s) - $(stat -c %Y "$last") >=
   fi
 fi
 
+# 3b. The daily Discord digest, if it's turned on and due (scripts/digest.sh).
+[[ -f scripts/digest.sh ]] && { bash scripts/digest.sh 2>&1 | sed 's/^/  /'; }
+
 # 4. Status files for the admin portal's Status page (it mounts this folder
 # read-only and needs no Docker access): key=value lines, one value per line,
 # 0640 in a 0750 folder, group 10003 (the portal's user), so only root and
@@ -185,7 +190,17 @@ if install -d -m 0750 "$STATUS_DIR" 2>/dev/null; then
 
   # host.env: what the portal can't see from its container.
   dv=$(docker version -f '{{.Server.Version}}' 2>/dev/null | LC_ALL=C tr -cd '0-9A-Za-z.+-' | cut -c1-40)
-  { printf 'docker_version=%s\n' "$dv"; bash scripts/versions.sh 2>/dev/null; printf 'ts=%s\n' "$now"; } | put_status host.env
+  # The host's clock (the digest goes out on it) and the last digest, for the Settings page.
+  dg_ts="" dg_result=""
+  read -r dg_ts dg_result _ 2>/dev/null <"$state/digest-last" || true
+  {
+    printf 'docker_version=%s\n' "$dv"; bash scripts/versions.sh 2>/dev/null
+    printf 'utc_offset=%s\n' "$(date +%z | tr -cd '0-9+-' | cut -c1-5)"
+    printf 'tz_name=%s\n' "$(date +%Z | LC_ALL=C tr -cd 'A-Za-z0-9+_/-' | cut -c1-40)"
+    printf 'digest_last_ts=%s\n' "$(tr -cd 0-9 <<<"${dg_ts:-}")"
+    printf 'digest_last_result=%s\n' "$(LC_ALL=C tr -cd 'a-z_' <<<"${dg_result:-}")"
+    printf 'ts=%s\n' "$now"
+  } | put_status host.env
 
   # bridge.env: the same facts ./bridgekeep status shows.
   case $(health bridge) in

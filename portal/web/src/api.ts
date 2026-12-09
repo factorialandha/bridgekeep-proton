@@ -186,6 +186,19 @@ export type SettingsData = {
   alerts: SecretState
   test_alert: { pending: boolean; result: string }
   alerts_writable: boolean
+  digest: DigestState
+}
+
+export type DigestState = {
+  enabled: boolean
+  time: string                 // HH:MM on the host's clock
+  host_clock: string           // HH:MM on the host now, "" until it reports
+  host_tz: string
+  last_ts: number
+  last_text: string
+  last_result: "" | "sent" | "not_sent" | "no_webhook" | "no_portal"
+  sending: boolean             // "Send one now" asked, not sent yet
+  writable: boolean            // the portal can write its config folder
 }
 
 export type AuditData = { rows: { id: number; when: string; action: string; target: string; ip: string; result: string }[] }

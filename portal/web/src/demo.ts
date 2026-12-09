@@ -72,6 +72,8 @@ const data: Record<string, unknown> = {
     port: 8443, totp_on: false, min_password: 15, totp_secret: "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP",
     alerts: { on: true, last4: "Qz9k", pending: false, when: now - 86400, when_text: "1 day ago", result: "ok" },
     test_alert: { pending: false, result: "ok" }, alerts_writable: true,
+    digest: { enabled: true, time: "08:00", host_clock: "19:42", host_tz: "CET", last_ts: now - 41000,
+      last_text: "today 08:00", last_result: "sent", sending: false, writable: true },
   },
   "/api/audit": { rows: [
     { id: 5, when: "24 Nov 2026, 12:41", action: "list: added address", target: "protect: billing@bank.example", ip: "192.168.1.23", result: "ok" },
@@ -129,7 +131,7 @@ data["/api/folders"] = {
   rules: [
     { id: "f_k3x9m2q7aa", folder: "Receipts", describe: "Receipts, order confirmations and shipping updates from shops.", state: "on",
       since: now - 86400 * 4, min_confidence: 80, only_senders: [], always_senders: ["orders@shop.example"],
-      stats: { would: 0, sorted: 37, moved_back: 1 } },
+      stats: { would: 37, sorted: 0, moved_back: 0 } },
     { id: "f_p2v8n4c1bb", folder: "Newsletters", describe: "Newsletters and mailing lists I signed up for.", state: "log",
       since: now - 86400 * 2, min_confidence: 80, only_senders: [], always_senders: [], stats: { would: 52, sorted: 0, moved_back: 0 } },
     { id: "f_r7t1y6u3cc", folder: "Money/Bank", describe: "Statements and payment notices from my bank.", state: "off",

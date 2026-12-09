@@ -1,12 +1,14 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Link } from "react-router"
-import { Bell, ChevronRight, KeyRound, ShieldCheck, Wifi } from "lucide-react"
-import { api, ApiError, type SettingsData } from "@/api"
+import { Bell, ChevronRight, CircleAlert, Clock, KeyRound, Send, ShieldCheck, Wifi } from "lucide-react"
+import { api, ApiError, type DigestState, type SettingsData } from "@/api"
 import { useApi } from "@/useApi"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Failed, Loading, PageHeader, Section } from "./common"
 
@@ -134,9 +136,91 @@ export function SettingsPage() {
         </form>
       </Section>
 
+      <DigestSection digest={data.digest} alertsOn={a.on} reload={reload} />
+
       <Section title="Audit log" description="Every sign-in and change made in the portal.">
         <Button asChild variant="outline" className="w-fit"><Link to="/audit"><KeyRound /> Open the audit log</Link></Button>
       </Section>
     </div>
+  )
+}
+
+const LAST_RESULT: Record<string, string> = {
+  sent: "sent",
+  not_sent: "not sent: Discord didn't take it. Try Send a test message under Alerts, or replace the webhook",
+  no_webhook: "not sent: alerts are off",
+  no_portal: "sent without numbers: the portal wasn't answering",
+}
+
+// The daily Discord digest: counts and a link to Review, never mail content.
+// The portal writes digest.env; the host sends it on its own clock.
+function DigestSection({ digest: d, alertsOn, reload }: { digest: DigestState; alertsOn: boolean; reload: () => void }) {
+  const writable = d.writable
+  const [enabled, setEnabled] = useState(d.enabled)
+  const [time, setTime] = useState(d.time)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const changed = enabled !== d.enabled || time !== d.time
+  // Follow what the host has saved (after Save, or a change in another tab) without losing the message.
+  useEffect(() => { setEnabled(d.enabled); setTime(d.time) }, [d.enabled, d.time])
+  // A new "Last digest" line replaces the "Asked the host" message.
+  useEffect(() => { setMsg(null) }, [d.last_ts])
+  // While a "Send one now" is on its way, look again every 30 seconds.
+  useEffect(() => {
+    if (!d.sending) return
+    const id = setInterval(reload, 30000)
+    return () => clearInterval(id)
+  }, [d.sending, reload])
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    setMsg(null); setBusy(true)
+    api.post("/api/digest", { enabled, time }).then(
+      () => {
+        setMsg({ ok: true, text: !enabled ? "Saved. No more daily digests."
+          : alertsOn ? `Saved. The next digest goes out at ${time}.` : "Saved. It starts once alerts are on." })
+        reload()
+      },
+      (x: ApiError) => setMsg({ ok: false, text: x.message })).finally(() => setBusy(false))
+  }
+  const sendNow = () => {
+    setMsg(null); setBusy(true)
+    api.post("/api/digest/send").then(
+      () => { setMsg({ ok: true, text: "Asked the host. It arrives within 5 minutes." }); reload() },
+      (x: ApiError) => setMsg({ ok: false, text: x.message })).finally(() => setBusy(false))
+  }
+  return (
+    <Section title="Daily digest" description="Once a day, a Discord message with how much mail was checked, flagged as spam and sent to Review, and a link to Review. It never includes senders, subjects or any mail content.">
+      {!writable && (
+        <Alert variant="destructive"><CircleAlert /><AlertTitle>The portal can't save this yet</AlertTitle>
+          <AlertDescription>Its settings folder isn't set up. Run ./bridgekeep setup on the host.</AlertDescription></Alert>
+      )}
+      {!alertsOn && (
+        <Alert><Bell /><AlertTitle>Alerts are off</AlertTitle>
+          <AlertDescription>The digest goes to the same Discord channel as alerts. Turn alerts on above, or it won't be sent.</AlertDescription></Alert>
+      )}
+      <form onSubmit={save} className="grid max-w-md gap-4">
+        <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+          <div>
+            <Label htmlFor="digest-on">Send a daily digest</Label>
+            <p className="mt-1 text-sm text-muted-foreground">{enabled ? "On: one message a day at the time below." : "Off."}</p>
+          </div>
+          <Switch id="digest-on" checked={enabled} onCheckedChange={(v) => { setEnabled(v); setMsg(null) }} disabled={!writable} />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor="digest-time">Time</Label>
+          <Input id="digest-time" type="time" step={60} required value={time} onChange={(e) => { setTime(e.target.value); setMsg(null) }} disabled={!writable || !enabled} className="w-36" />
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="size-3.5" aria-hidden="true" />
+            {d.host_clock ? <>Goes out at {time} on the host's clock (now {d.host_clock}{d.host_tz && ` ${d.host_tz}`}).</>
+              : <>Goes out at {time} on the host's clock (the host hasn't reported it yet; check back in 5 minutes).</>}</p>
+        </div>
+        {d.last_ts > 0 && <p className="text-sm text-muted-foreground">Last digest: {d.last_text}, {LAST_RESULT[d.last_result] ?? "result unknown"}.</p>}
+        {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-sm text-success" : "text-sm text-destructive"}>{msg.text}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={!writable || busy || !changed}>Save</Button>
+          <Button type="button" variant="outline" disabled={!writable || busy || !alertsOn || d.sending} onClick={sendNow}>
+            <Send /> {d.sending ? "On its way (within 5 minutes)" : "Send one now"}</Button>
+        </div>
+      </form>
+    </Section>
   )
 }

@@ -54,9 +54,11 @@ export function FoldersPage() {
         </p>
       )}
 
-      <AddCard data={data} onDone={reload} />
+      {data.rules.length === 0 && <AddCard data={data} onDone={reload} />}
 
       {data.rules.map((r) => <RuleCard key={r.id} rule={r} data={data} onChange={reload} />)}
+
+      {data.rules.length > 0 && <AddCard data={data} onDone={reload} />}
 
       <LimitsCard data={data} onDone={reload} />
       <p className="text-sm text-muted-foreground">
@@ -204,12 +206,12 @@ function RuleCard({ rule: r, data, onChange }: { rule: FolderRule; data: Folders
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor={`${id}-o`}>Only these senders <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Textarea id={`${id}-o`} value={only} onChange={(e) => setOnly(e.target.value)} placeholder={"orders@shop.example\nshop.example\n*.shop.example"} />
+              <Textarea id={`${id}-o`} value={only} onChange={(e) => setOnly(e.target.value)} placeholder={"name@example.com\nexample.com\n*.example.com"} />
               <p className="text-xs text-muted-foreground">One per line. The AI may only file mail from these here. A domain means that domain only; write *.example.com to include its subdomains. Free-mail domains such as gmail.com only as exact addresses.</p>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor={`${id}-a`}>Always these senders <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Textarea id={`${id}-a`} value={always} onChange={(e) => setAlways(e.target.value)} placeholder="receipts@shop.example" />
+              <Textarea id={`${id}-a`} value={always} onChange={(e) => setAlways(e.target.value)} placeholder="name@example.com" />
               <p className="text-xs text-muted-foreground">Signed mail from these goes here without asking the AI, so it works over budget too.</p>
             </div>
           </CollapsibleContent>
