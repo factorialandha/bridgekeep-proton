@@ -71,6 +71,8 @@ const data: Record<string, unknown> = {
     port: 8443, totp_on: false, min_password: 15, totp_secret: "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP",
     alerts: { on: true, last4: "Qz9k", pending: false, when: now - 86400, when_text: "1 day ago", result: "ok" },
     test_alert: { pending: false, result: "ok" }, alerts_writable: true,
+    digest: { enabled: true, time: "08:00", host_clock: "19:42", host_tz: "CET", last_ts: now - 41000,
+      last_text: "today 08:00", last_result: "sent", sending: false, writable: true },
   },
   "/api/audit": { rows: [
     { id: 5, when: "24 Nov 2026, 12:41", action: "list: added address", target: "protect: billing@bank.example", ip: "192.168.1.23", result: "ok" },

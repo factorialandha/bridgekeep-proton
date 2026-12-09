@@ -1,12 +1,13 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { Bell, ChevronRight, KeyRound, ShieldCheck, Wifi } from "lucide-react"
-import { api, ApiError, type SettingsData } from "@/api"
+import { Bell, ChevronRight, Clock, KeyRound, Send, ShieldCheck, Wifi } from "lucide-react"
+import { api, ApiError, type DigestState, type SettingsData } from "@/api"
 import { useApi } from "@/useApi"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Failed, Loading, PageHeader, Section } from "./common"
 
@@ -134,9 +135,69 @@ export function SettingsPage() {
         </form>
       </Section>
 
+      <DigestSection key={`${data.digest.enabled}-${data.digest.time}`} digest={data.digest} alertsOn={a.on} reload={reload} />
+
       <Section title="Audit log" description="Every sign-in and change made in the portal.">
         <Button asChild variant="outline" className="w-fit"><Link to="/audit"><KeyRound /> Open the audit log</Link></Button>
       </Section>
     </div>
+  )
+}
+
+const LAST_RESULT: Record<string, string> = {
+  sent: "sent",
+  not_sent: "Discord didn't take it (the host logged why)",
+  no_webhook: "not sent: alerts are off",
+  no_portal: "sent without numbers: the portal wasn't answering",
+}
+
+// The daily Discord digest: counts and a link to Review, never mail content.
+// The portal writes digest.env; the host sends it on its own clock.
+function DigestSection({ digest: d, alertsOn, reload }: { digest: DigestState; alertsOn: boolean; reload: () => void }) {
+  const writable = d.writable
+  const [enabled, setEnabled] = useState(d.enabled)
+  const [time, setTime] = useState(d.time)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const changed = enabled !== d.enabled || time !== d.time
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    setMsg(null); setBusy(true)
+    api.post("/api/digest", { enabled, time }).then(
+      () => { setMsg({ ok: true, text: enabled ? `Saved. The next digest goes out at ${time}.` : "Saved. No more daily digests." }); reload() },
+      (x: ApiError) => setMsg({ ok: false, text: x.message })).finally(() => setBusy(false))
+  }
+  const sendNow = () => {
+    setMsg(null); setBusy(true)
+    api.post("/api/digest/send").then(
+      () => { setMsg({ ok: true, text: "Asked the host. It arrives within 5 minutes." }); reload() },
+      (x: ApiError) => setMsg({ ok: false, text: x.message })).finally(() => setBusy(false))
+  }
+  return (
+    <Section title="Daily digest" description="Once a day, a Discord message with how much mail was checked, flagged as spam and sent to Review, and a link to Review. It never includes senders, subjects or any mail content.">
+      {!alertsOn && <p className="text-sm text-muted-foreground">Turn on alerts above first: the digest goes to the same Discord channel.</p>}
+      <form onSubmit={save} className="grid max-w-md gap-4">
+        <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
+          <div>
+            <Label htmlFor="digest-on">Send a daily digest</Label>
+            <p className="mt-1 text-sm text-muted-foreground">{enabled ? "On: one message a day at the time below." : "Off."}</p>
+          </div>
+          <Switch id="digest-on" checked={enabled} onCheckedChange={setEnabled} disabled={!writable} />
+        </div>
+        <div className="grid max-w-xs gap-1.5">
+          <Label htmlFor="digest-time">Time</Label>
+          <Input id="digest-time" type="time" step={60} required value={time} onChange={(e) => setTime(e.target.value)} disabled={!writable || !enabled} className="w-36" />
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock className="size-3.5" aria-hidden="true" />
+            {d.host_clock ? <>On the host's clock, which says {d.host_clock}{d.host_tz && ` ${d.host_tz}`} now.</> : <>On the host's clock.</>}</p>
+        </div>
+        {d.last_ts > 0 && <p className="text-sm text-muted-foreground">Last digest: {d.last_text}, {LAST_RESULT[d.last_result] ?? "result unknown"}.</p>}
+        {msg && <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-sm text-success" : "text-sm text-destructive"}>{msg.text}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={!writable || busy || !changed}>Save</Button>
+          <Button type="button" variant="outline" disabled={!writable || busy || !alertsOn || d.sending} onClick={sendNow}>
+            <Send /> {d.sending ? "On its way" : "Send one now"}</Button>
+        </div>
+      </form>
+    </Section>
   )
 }

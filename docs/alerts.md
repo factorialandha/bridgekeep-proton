@@ -37,6 +37,26 @@ and no container ever holds it.
 Setup installs the health check and offers alerts at step 9, so most hosts
 need none of this.
 
+## Daily digest
+
+Once alerts are on, you can also get one message a day that sums up the last
+24 hours:
+
+> Daily digest, last 24 hours: 142 checked, 12 flagged as spam, 3 for
+> review. 2 waiting for you in Review: <https://nas.local:8443/review>
+
+It's numbers only. It never includes a sender, a subject or anything else
+from your mail. The link goes to the portal's Review page, so it only opens
+where the portal does (your home network or a VPN).
+
+Turn it on in the portal: **Settings > Daily digest**, choose the time and
+**Save**. The time is on the host's clock (the page shows what the host's
+clock says now). **Send one now** sends one within 5 minutes, to try it.
+
+If the host was off at the chosen time, the digest still goes out in the
+next 2 hours; after that it waits for the next day. `./bridgekeep alerts`
+shows whether it's on.
+
 ## Health checks
 
 Every 5 minutes the host checks each container's health and the free disk
@@ -91,6 +111,30 @@ Bridgekeep.
 - The same alert repeats at most every 6 hours (signed out, not healthy) or
   24 hours (others), and at most 10 alerts go out in an hour (and at most 10
   from each container's folder).
+
+### How the daily digest works
+
+- The portal's Settings page writes `digest.env` in its config folder
+  (`BRIDGEKEEP_PORTAL_CONFIG`): `enabled=yes|no`, `time=HH:MM`, and
+  `send_now=<unix seconds>` for **Send one now** (at most one every 5
+  minutes). It's the portal user's file, so root reads it as data: a regular
+  file (not a link), at most 256 bytes, each value matched against a fixed
+  pattern.
+- Every 5 minutes `health-watch.sh` runs `scripts/digest.sh`. When it's due
+  (once a day, in the 2 hours after the chosen time, or a fresh send-now
+  request), it runs `python -m portal digest` in the portal container. That
+  prints numbers and the portal's address only: `checked`, `spam`, `review`,
+  `protected`, `errors` (the last 24 hours, from the analyzer's log, read-only),
+  `waiting` (unanswered in Review) and `url`.
+- `scripts/notify.sh digest` checks each value (digits only; an `https://` or
+  `http://` address with a port) and drops anything else, then builds the
+  message from fixed wording. The link is in `<...>`, so Discord shows no
+  preview. If the portal doesn't answer, the message says so and has no
+  numbers.
+- The result (`sent`, `no_webhook`, `not_sent`, `no_portal`) goes to
+  `state/digest-last`, and from there to `host.env` (`digest_last_ts`,
+  `digest_last_result`) with the host's clock (`utc_offset`, `tz_name`), which
+  the Settings page shows.
 
 ### Sending an alert from a container
 
@@ -147,7 +191,8 @@ temp file and renamed into place. The portal mounts the folder read-only, so it 
 Each line is one `key=value`, plain text, at most 200 characters.
 
 - `storage.env`: the output of `scripts/storage.sh` (sizes, free space, `low`).
-- `host.env`: `docker_version`, `ts`.
+- `host.env`: `docker_version`, the versions from `scripts/versions.sh`,
+  `utc_offset`, `tz_name`, `digest_last_ts`, `digest_last_result`, `ts`.
 - `bridge.env`: `bridge_health` (healthy, starting, unhealthy or not running),
   `signed_in` (yes or no), `account`, `sign_in_error`, `messages` and
   `messages_ts` (from the last IMAP check, every 30 minutes),

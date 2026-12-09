@@ -837,7 +837,11 @@ cmd_alerts() {
     test) "${n[@]}" test ;;
     "")   say "Alerts: $(alerts_state)"
           if [[ $(alerts_state) == on* ]]; then say "  Send a test: ./bridgekeep alerts test. Turn off: ./bridgekeep alerts off"
-          else say "  Turn on (paste a Discord webhook URL): ./bridgekeep alerts on"; fi ;;
+          else say "  Turn on (paste a Discord webhook URL): ./bridgekeep alerts on"; fi
+          local dg pc; pc=$(env_get BRIDGEKEEP_PORTAL_CONFIG); dg=${pc:-/var/lib/bridgekeep/portal-config}/digest.env
+          if [[ -f $dg && ! -L $dg ]] && grep -qx 'enabled=yes' "$dg" 2>/dev/null; then
+            say "Daily digest: on at $(sed -n 's/^time=\([0-9][0-9]:[0-9][0-9]\)$/\1/p' "$dg" | tail -n1) (change it on the portal's Settings page)"
+          else say "Daily digest: off (turn it on from the portal's Settings page)"; fi ;;
     *)    say "usage: ./bridgekeep alerts [on|off|test]"; exit 2 ;;
   esac
 }

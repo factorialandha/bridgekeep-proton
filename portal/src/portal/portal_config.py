@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import secrets
 import stat
 import threading
@@ -483,3 +484,65 @@ class PortalConfig:
                 pass
             except OSError as e:
                 raise ConfigError(f"Couldn't resume ({e.strerror}).") from None
+
+    # Daily Discord digest (docs/alerts.md): digest.env, key=value lines that
+    # root's scripts/digest.sh reads every 5 minutes. Only these keys, only
+    # these shapes: the host parses it with fixed patterns, as root.
+    DIGEST = "digest.env"
+    MAX_DIGEST_BYTES = 256
+    DIGEST_DEFAULT_TIME = "08:00"
+    SEND_NOW_GAP = 300          # one "send now" per 5 minutes (the host's round)
+
+    def digest(self) -> dict:
+        """{"enabled": bool, "time": "HH:MM", "send_now": unix seconds or 0}."""
+        out = {"enabled": False, "time": self.DIGEST_DEFAULT_TIME, "send_now": 0}
+        try:
+            fd = os.open(self.dir / self.DIGEST, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        except OSError:
+            return out
+        try:
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    return out
+                raw = f.read(self.MAX_DIGEST_BYTES + 1)
+        except OSError:
+            return out
+        if len(raw) > self.MAX_DIGEST_BYTES:
+            return out
+        for line in raw.decode("ascii", "replace").splitlines():
+            key, _, value = line.partition("=")
+            if key == "enabled":
+                out["enabled"] = value == "yes"
+            elif key == "time" and valid_time(value):
+                out["time"] = value
+            elif key == "send_now" and re.fullmatch(r"[0-9]{1,12}", value):
+                out["send_now"] = int(value)
+        return out
+
+    def set_digest(self, enabled: bool, time_of_day: str) -> None:
+        if not valid_time(time_of_day):
+            raise ConfigError("Choose a time like 08:00.")
+        with self._lock:
+            self._write_digest(enabled, time_of_day, self.digest()["send_now"])
+
+    def request_digest_now(self, now: float | None = None) -> None:
+        """Ask the host to send a digest on its next round (within 5 minutes)."""
+        now = int(now if now is not None else time.time())
+        with self._lock:
+            d = self.digest()
+            if 0 <= now - d["send_now"] < self.SEND_NOW_GAP:
+                raise ConfigError("A digest is already on its way. It goes out within 5 minutes.")
+            self._write_digest(d["enabled"], d["time"], now)
+
+    def _write_digest(self, enabled: bool, time_of_day: str, send_now: int) -> None:
+        body = ("# Written by the Bridgekeep admin portal. Change it on its Settings page.\n"
+                f"enabled={'yes' if enabled else 'no'}\ntime={time_of_day}\nsend_now={int(send_now)}\n")
+        self._replace(self.DIGEST, body.encode("ascii"))
+
+
+TIME_OF_DAY = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
+
+
+def valid_time(value: str) -> bool:
+    """HH:MM, 24-hour, ASCII digits with leading zeros (the host's own pattern)."""
+    return isinstance(value, str) and TIME_OF_DAY.fullmatch(value) is not None

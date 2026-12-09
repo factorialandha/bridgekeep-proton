@@ -186,6 +186,17 @@ class AnalyzerDB:
                 "FROM decisions WHERE ts >= ?", (since,)).fetchone()
         return {k: int(row[k] or 0) for k in row.keys()}
 
+    def digest_counts(self, hours: int = 24, now: float | None = None) -> dict:
+        """Numbers only, for the daily Discord digest: what the analyzer did in
+        the last HOURS. Never a sender, subject or reason."""
+        since = _iso((now or time.time()) - hours * 3600)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS checked, SUM(action = 'quarantine') AS spam, SUM(action = 'review') AS review, "
+                "SUM(rule LIKE 'protected%') AS protected, SUM(error IS NOT NULL AND error != '') AS errors "
+                "FROM decisions WHERE ts >= ?", (since,)).fetchone()
+        return {k: max(0, int(row[k] or 0)) for k in row.keys()}
+
 
 def _iso(ts: float) -> str:
     return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

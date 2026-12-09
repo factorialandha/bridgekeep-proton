@@ -5,6 +5,7 @@
   reset-admin  forget the admin account and every session, then print a claim code (P7)
   info         where to open the portal, and the certificate fingerprint
   health       exit 0 if the portal answers (the container healthcheck)
+  digest       the numbers for the daily Discord digest (scripts/digest.sh)
 """
 
 from __future__ import annotations
@@ -128,6 +129,15 @@ def cmd_info(_args) -> int:
     return 0
 
 
+def cmd_digest(_args) -> int:
+    """Counts for the last 24 hours and the Review address, for scripts/digest.sh."""
+    from . import digest
+
+    s = settings.load()
+    print(digest.lines(digest.summary(s, DB(s.db_path))), end="")
+    return 0
+
+
 def cmd_health(_args) -> int:
     s = settings.load()
     try:
@@ -159,5 +169,6 @@ def main(argv: list[str] | None = None) -> int:
     r.set_defaults(func=cmd_reset_admin)
     sub.add_parser("health").set_defaults(func=cmd_health)
     sub.add_parser("info").set_defaults(func=cmd_info)
+    sub.add_parser("digest").set_defaults(func=cmd_digest)
     args = p.parse_args(argv)
     return args.func(args)
