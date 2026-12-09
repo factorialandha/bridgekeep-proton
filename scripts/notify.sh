@@ -10,6 +10,7 @@
 #   scripts/notify.sh test                 send a test message
 #   scripts/notify.sh send EVENT [DETAIL]  send one alert (host scripts call this)
 #   scripts/notify.sh flush                send alerts that containers left in the spool
+#   scripts/notify.sh digest KEY=VALUE...  send the daily digest (scripts/digest.sh calls this)
 #
 # Events, each with fixed wording (DETAIL fills in a version, a reason, ...):
 #   login_expired    Bridge is signed out of Proton
@@ -25,6 +26,7 @@
 #   mail_apps_changed  mail apps on the network: on, off, failed, or their password shown
 #   imap_refused     in live mode, the IMAP proxy refused an analyzer command (a bug or tampering)
 #   test             a test message
+#   daily_digest     the daily digest: counts only, and a link to the portal's Review page
 #
 # The same event with the same detail is sent at most once per REMIND_HOURS
 # (login_expired and health_failed: every 6 hours while it lasts; others:
@@ -97,7 +99,7 @@ message() { # EVENT DETAIL -> the text, or nothing for an unknown event
     test)             echo "Test message: Bridgekeep alerts reach this channel." ;;
   esac
 }
-remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|mail_apps_changed) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
+remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; daily_digest|test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|mail_apps_changed) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
 allowed_from() { # SPOOL_NAME EVENT
   case $1:$2 in
     analyzer:budget_cap|analyzer:login_expired|analyzer:health_failed|analyzer:health_recovered) return 0 ;;
@@ -131,13 +133,16 @@ post() { # TEXT -> 0 when Discord took it. The URL goes to curl on stdin, never 
 ensure_state() { (umask 077 && mkdir -p "$state") && chmod 700 "$state"; }
 
 # send EVENT DETAIL [force]: dedup, rate cap, post. Always returns 0 unless force.
+# RESULT says what happened: sent, no_webhook or not_sent.
+RESULT=not_sent
 send() {
   local ev=$1 detail text url key now last_key last_at hours
   detail=$(clean "${2:-}")
-  text=$(message "$ev" "$detail")
+  text=${3:-$(message "$ev" "$detail")}   # a third argument: text built here already (digest)
+  RESULT=not_sent
   [[ -n $text ]] || { say "unknown event '$ev', not sent"; return 0; }
   url=$(read_hook || true)
-  if [[ -z $url ]]; then say "no Discord webhook set up, so '$ev' was only logged: $text"; return 0; fi
+  if [[ -z $url ]]; then RESULT=no_webhook; say "no Discord webhook set up, so '$ev' was only logged: $text"; return 0; fi
   valid_hook "$url" || { say "the saved webhook doesn't look like a Discord webhook URL; run: ./bridgekeep alerts"; return 0; }
   ensure_state
   now=$(date +%s) key=$(printf '%s|%s' "$ev" "$detail" | sha256sum | cut -c1-16)
@@ -152,12 +157,14 @@ send() {
   touch "$state/sent"
   awk -v t=$((now - 3600)) '$1 > t' "$state/sent" >"$state/sent.tmp" && mv "$state/sent.tmp" "$state/sent"
   # secret_changed, a mode change and mail apps on/off always go out: a change you didn't make must never be capped away.
-  if [[ $ev != secret_changed && $ev != analyzer_mode_changed && $ev != mail_apps_changed ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
+  # The digest has its own caps (scripts/digest.sh) and never uses up real alerts.
+  if [[ $ev != secret_changed && $ev != analyzer_mode_changed && $ev != mail_apps_changed && $ev != daily_digest ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
     say "already sent $MAX_PER_HOUR alerts this hour; '$ev' was only logged: $text"; return 0
   fi
   if post "$url" "$text"; then
     printf '%s %s\n' "$now" "$key" >"$state/last-$ev"
-    printf '%s %s\n' "$now" "$ev" >>"$state/sent"
+    [[ $ev == daily_digest ]] || printf '%s %s\n' "$now" "$ev" >>"$state/sent"
+    RESULT=sent
     say "sent '$ev' to Discord"
   else
     say "Discord didn't accept '$ev' (network, a deleted webhook, or rate limiting); it was only logged: $text"
@@ -203,6 +210,44 @@ flush() {
   done
 }
 
+# digest KEY=VALUE...: the daily digest, from `python -m portal digest` (via
+# scripts/digest.sh, which adds url= from .env). Every value is checked
+# against a fixed pattern, numbers and the portal's address only, so nothing
+# from a message can get in.
+# portal=down (scripts/digest.sh couldn't ask the portal) sends a short note
+# instead. Exit 0 when Discord took it, 3 with no webhook, 1 otherwise.
+digest() {
+  local kv k v analyzer="" url="" portal=up text review
+  local -A n=()
+  for kv in "$@"; do
+    k=${kv%%=*} v=${kv#*=}
+    case $k in
+      checked|spam|review|protected|errors|waiting) [[ $v =~ ^[0-9]{1,9}$ ]] && n[$k]=$((10#$v)) ;;
+      analyzer) [[ $v =~ ^(ok|not_set_up|unavailable)$ ]] && analyzer=$v ;;
+      url) [[ $v =~ ^https?://([A-Za-z0-9.-]{1,253}|\[[0-9A-Fa-f:]{2,45}\]):[0-9]{1,5}$ ]] && url=$v ;;
+      portal) [[ $v == down ]] && portal=down ;;
+    esac
+  done
+  review=${url:+ Review: <$url/review>}
+  if [[ $portal == down ]]; then
+    text="Daily digest: the admin portal isn't answering, so there are no numbers today. Open the portal's Status page; if it won't load, on the host run: ./bridgekeep status"
+  elif [[ $analyzer == not_set_up ]]; then
+    text="Daily digest: the analyzer isn't set up, so there's nothing to count yet.${url:+ Portal: <$url>}"
+  elif [[ $analyzer != ok ]]; then
+    text="Daily digest: the analyzer's log couldn't be read just now, so there are no numbers today.${review}"
+  else
+    text="Daily digest, last 24 hours: ${n[checked]:-0} checked, ${n[spam]:-0} flagged as spam, ${n[review]:-0} sent to Review"
+    (( ${n[protected]:-0} > 0 )) && text+=", ${n[protected]} kept by your Never trash list"
+    (( ${n[errors]:-0} > 0 )) && text+=", ${n[errors]} couldn't be checked"
+    text+="."
+    if (( ${n[waiting]:-0} == 0 )); then text+=" Nothing is waiting for you in Review."
+    elif [[ -n $url ]]; then text+=" ${n[waiting]} waiting for you in Review: <$url/review>"
+    else text+=" ${n[waiting]} waiting for you in Review."; fi
+  fi
+  send daily_digest "" "$text"
+  case $RESULT in sent) return 0 ;; no_webhook) return 3 ;; *) return 1 ;; esac
+}
+
 as_root() { if [[ $(id -u) == 0 ]]; then "$@"; else sudo "$@"; fi; }
 
 configure() {
@@ -244,5 +289,6 @@ case ${1:-} in
              if post "$url" "$(message test "")"; then echo "Sent." >&2; else echo "Discord didn't accept it." >&2; exit 1; fi ;;
   send)      [[ -n ${2:-} ]] || { echo "usage: $0 send EVENT [DETAIL]" >&2; exit 2; }; send "$2" "${3:-}" ;;
   flush)     flush ;;
-  *)         echo "usage: $0 init|configure|remove|status|test|send EVENT [DETAIL]|flush" >&2; exit 2 ;;
+  digest)    shift; digest "$@" ;;
+  *)         echo "usage: $0 init|configure|remove|status|test|send EVENT [DETAIL]|flush|digest KEY=VALUE..." >&2; exit 2 ;;
 esac

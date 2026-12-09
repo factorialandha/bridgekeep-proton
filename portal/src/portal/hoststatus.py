@@ -150,3 +150,26 @@ def build_commit() -> str:
 
 def versions(directory: str) -> dict:
     return versions_from(read_env(Path(directory) / "host.env"))
+
+
+OFFSET_TEXT = re.compile(r"[+-](\d\d)(\d\d)")
+TZ_TEXT = re.compile(r"[A-Za-z0-9+_/-]{1,40}")
+DIGEST_RESULTS = {"sent", "not_sent", "no_webhook", "no_portal"}
+
+
+def digest_status(directory: str, now: float | None = None) -> dict:
+    """The host's clock (the digest goes out on it) and the last digest, from host.env.
+    clock: "HH:MM" on the host now, or "" if the host hasn't reported its offset."""
+    now = time.time() if now is None else now
+    host = read_env(Path(directory) / "host.env") or {}
+    clock, tz = "", ""
+    m = OFFSET_TEXT.fullmatch(host.get("utc_offset", ""))
+    if m and int(m.group(1)) <= 14 and int(m.group(2)) < 60:
+        sign = -1 if host["utc_offset"][0] == "-" else 1
+        local = time.gmtime(now + sign * (int(m.group(1)) * 3600 + int(m.group(2)) * 60))
+        clock = time.strftime("%H:%M", local)
+        tz = host.get("tz_name", "") if TZ_TEXT.fullmatch(host.get("tz_name", "")) else ""
+    last = _int(host, "digest_last_ts") or 0
+    result = host.get("digest_last_result", "")
+    return {"clock": clock, "tz": tz, "last_ts": last if last > 0 else 0,
+            "last_result": result if result in DIGEST_RESULTS else ""}

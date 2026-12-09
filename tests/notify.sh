@@ -97,6 +97,81 @@ for i in 1 2 3 4; do printf 'event=budget_cap\ndetail=n%s\n' "$i" >"$sp/analyzer
 MAX_PER_HOUR=2 bash scripts/notify.sh flush 2>"$work/err"
 [[ $(n) == 2 ]] && grep -q 'analyzer already sent 2 alerts this hour' "$work/err" && ok "per-folder hourly cap" || bad "per-folder cap ($(n) sent)"
 
+# Daily digest: numbers and the portal's address only, in fixed wording.
+rm -f "$MOCK_CURL_LOG" "$work/notify/state"/sent*
+bash scripts/notify.sh digest analyzer=ok checked=142 spam=12 review=3 protected=0 errors=0 waiting=5 \
+  url=https://nas.local:8443 2>/dev/null
+grep -q 'last 24 hours: 142 checked, 12 flagged as spam, 3 sent to Review. 5 waiting for you in Review: <https://nas.local:8443/review>' \
+  "$MOCK_CURL_LOG" && ok "digest: counts and the Review link" || { bad "digest wording"; cat "$MOCK_CURL_LOG"; }
+rm -f "$MOCK_CURL_LOG"
+bash scripts/notify.sh digest analyzer=ok checked=1x spam='3"' review=@everyone waiting=0 subject=Hello \
+  'url=https://evil.example/"x' 2>/dev/null
+c=$(grep '^data-binary' "$MOCK_CURL_LOG")
+[[ $c == *'0 checked, 0 flagged as spam, 0 sent to Review. Nothing is waiting'* && $c != *evil* && $c != *Hello* && $c != *@* ]] \
+  && ok "digest: anything but numbers and a plain address is dropped" || { bad "digest values not checked"; echo "$c"; }
+rm -f "$MOCK_CURL_LOG"
+bash scripts/notify.sh digest portal=down 2>/dev/null
+grep -q "portal isn't answering" "$MOCK_CURL_LOG" && ok "digest: portal down says so" || bad "digest portal down"
+bash scripts/notify.sh digest analyzer=ok checked=1 2>/dev/null && bash scripts/notify.sh digest analyzer=ok checked=1 2>/dev/null
+[[ $(n) == 3 ]] && ok "digest: never held back as a repeat" || bad "digest dedup ($(n) sent)"
+mv "$work/sec/discord_webhook" "$work/hook.saved"
+rc=0; bash scripts/notify.sh digest analyzer=ok 2>/dev/null || rc=$?
+[[ $rc == 3 ]] && ok "digest: exit 3 with no webhook" || bad "digest no webhook (exit $rc)"
+mv "$work/hook.saved" "$work/sec/discord_webhook"
+
+# scripts/digest.sh: due once a day after the chosen time, or when the portal asks.
+cfg=$work/portal-config; mkdir -p "$cfg"
+export BRIDGEKEEP_PORTAL_CONFIG=$cfg DIGEST_PORTAL_CMD="printf analyzer=ok\nchecked=7\nwaiting=2\nurl=https://evil.example:443\n"
+rm -f "$MOCK_CURL_LOG" "$work/notify/state"/sent* "$work/notify/state"/digest-*
+bash scripts/digest.sh >/dev/null 2>&1
+[[ $(n) == 0 ]] && ok "digest.sh: nothing without digest.env" || bad "digest.sh sent without settings"
+past=$(date -d '-10 minutes' +%H:%M) future=$(date -d '+30 minutes' +%H:%M)
+printf 'enabled=yes\ntime=%s\nsend_now=0\n' "$future" >"$cfg/digest.env"
+bash scripts/digest.sh >/dev/null 2>&1
+[[ $(n) == 0 ]] && ok "digest.sh: not before the chosen time" || bad "digest.sh sent early"
+if [[ $past < $(date +%H:%M) ]]; then   # not across midnight
+  printf 'enabled=yes\ntime=%s\nsend_now=0\n' "$past" >"$cfg/digest.env"
+  bash scripts/digest.sh >/dev/null 2>&1; bash scripts/digest.sh >/dev/null 2>&1
+  [[ $(n) == 1 ]] && grep -q "7 checked" "$MOCK_CURL_LOG" && grep -q "<http://localhost:8443/review>" "$MOCK_CURL_LOG" \
+    && ! grep -q evil "$MOCK_CURL_LOG" && ok "digest.sh: due after the time, once a day" || { bad "digest.sh daily ($(n) sent)"; cat "$MOCK_CURL_LOG"; }
+  [[ $(cut -d' ' -f2 "$work/notify/state/digest-last") == sent ]] && ok "digest.sh: records the result" || bad "digest-last"
+  printf 'enabled=no\ntime=%s\nsend_now=0\n' "$past" >"$cfg/digest.env"; rm -f "$work/notify/state/digest-day"
+  bash scripts/digest.sh >/dev/null 2>&1
+  [[ $(n) == 1 ]] && ok "digest.sh: off means off" || bad "digest.sh sent while off"
+fi
+rm -f "$MOCK_CURL_LOG"
+printf 'enabled=no\ntime=08:00\nsend_now=%s\n' "$(date +%s)" >"$cfg/digest.env"
+bash scripts/digest.sh >/dev/null 2>&1; bash scripts/digest.sh >/dev/null 2>&1
+[[ $(n) == 1 ]] && ok "digest.sh: send now goes out once" || bad "digest.sh send now ($(n) sent)"
+t=$(date +%s); rm -f "$MOCK_CURL_LOG"
+for i in 1 2 3; do printf 'enabled=no\ntime=08:00\nsend_now=%s\n' "$((t + i))" >"$cfg/digest.env"; bash scripts/digest.sh >/dev/null 2>&1; done
+[[ $(n) == 0 ]] && ok "digest.sh: send now at most every 15 minutes, whatever the portal writes" || bad "digest.sh send-now cap ($(n) sent)"
+# Four sent in the last day, the newest over 15 minutes ago: the fifth waits.
+{ echo "$((t + 10))"; for i in 4 3 2 1; do echo "$((t - 4000 * i))"; done; } >"$work/notify/state/digest-now"
+rm -f "$MOCK_CURL_LOG"
+printf 'enabled=no\ntime=08:00\nsend_now=%s\n' "$((t + 20))" >"$cfg/digest.env"; bash scripts/digest.sh >/dev/null 2>&1
+[[ $(n) == 0 ]] && ok "digest.sh: at most 4 send-now digests a day" || bad "digest.sh daily send-now cap"
+rm -f "$MOCK_CURL_LOG"
+printf 'enabled=no\ntime=08:00\nsend_now=%s\n' "$(( $(date +%s) - 7200 ))" >"$cfg/digest.env"
+bash scripts/digest.sh >/dev/null 2>&1
+[[ $(n) == 0 ]] && ok "digest.sh: an old send-now request is ignored" || bad "digest.sh old send now"
+rm -f "$MOCK_CURL_LOG" "$cfg/digest.env"; ln -s "$work/sec/discord_webhook" "$cfg/digest.env"
+bash scripts/digest.sh >/dev/null 2>&1
+[[ $(n) == 0 ]] && ok "digest.sh: a linked digest.env is ignored" || bad "digest.sh followed a link"
+rm -f "$cfg/digest.env"
+printf 'enabled=no\ntime=08:00\nsend_now=%s\n' "$(( $(date +%s) + 1 ))" >"$cfg/digest.env"
+rm -f "$work/notify/state/digest-now"
+DIGEST_PORTAL_CMD=false bash scripts/digest.sh >/dev/null 2>&1
+grep -q "portal isn't answering" "$MOCK_CURL_LOG" && [[ $(cut -d' ' -f2 "$work/notify/state/digest-last") == no_portal ]] \
+  && ok "digest.sh: portal down is reported" || bad "digest.sh portal down"
+unset BRIDGEKEEP_PORTAL_CONFIG DIGEST_PORTAL_CMD
+
+# The clocks go forward: a time that doesn't exist that day still has a due time.
+d=$(TZ=America/New_York bash -c 'at=02:30 day=2026-03-08; due=$(date -d "$day $at" +%s 2>/dev/null) \
+  || due=$(( $(date -d "$day 00:00" +%s) + 10#${at%:*} * 3600 + 10#${at#*:} * 60 )); TZ=America/New_York date -d @$due +%F\ %H:%M')
+[[ $d == "2026-03-08 03:30" ]] && ok "digest.sh: a skipped time goes out an hour later" || bad "spring forward ($d)"
+grep -qF 'due=$(( $(date -d "$day 00:00" +%s' scripts/digest.sh || bad "digest.sh lost its spring-forward rule"
+
 # State inside the checkout is refused.
 NOTIFY_DIR=$PWD/.notify-test-$$ bash scripts/notify.sh send test 2>"$work/err" && bad "state inside the checkout accepted" \
   || { grep -q 'outside the checkout' "$work/err" && [[ ! -e .notify-test-$$ ]] && ok "state inside the checkout refused"; }

@@ -554,6 +554,7 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
                        "when_text": when(a["when"]) if a["when"] else "", "result": a["result"]},
             "test_alert": {"pending": t["pending"], "result": t["result"]},
             "alerts_writable": drop.writable(),
+            "digest": digest_view(),
         }
         if not on:
             out["totp_secret"] = totp.grouped(pending_secret(req))
@@ -624,6 +625,44 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
         auth.end_other_sessions(db, req.session)
         db.audit("authenticator turned off", ip=req.ip)
         return json_response(200, {"ok": True})
+
+    # --- daily Discord digest (docs/alerts.md) -----------------------------
+    # The portal only writes digest.env; root's scripts/digest.sh sends it.
+
+    def digest_view() -> dict:
+        d = cfg.digest()
+        h = hoststatus.digest_status(account.host_status_dir)
+        return {"enabled": d["enabled"], "time": d["time"], "host_clock": h["clock"], "host_tz": h["tz"],
+                "last_ts": h["last_ts"], "last_text": when(h["last_ts"]) if h["last_ts"] else "",
+                "last_result": h["last_result"], "writable": cfg.writable(),
+                "sending": bool(d["send_now"]) and d["send_now"] > h["last_ts"]
+                and time.time() - d["send_now"] < 3600}
+
+    @app.route("POST", "/api/digest")
+    @api_admin
+    def digest_save(req: Request) -> Response:
+        b = body(req)
+        enabled, at = b.get("enabled"), b.get("time")
+        if not isinstance(enabled, bool) or not isinstance(at, str):
+            return api_error(400, "Choose on or off and a time like 08:00.")
+        before = cfg.digest()
+        try:
+            cfg.set_digest(enabled, at)
+        except ConfigError as e:
+            return api_error(400, str(e))
+        if (before["enabled"], before["time"]) != (enabled, at):
+            db.audit("daily digest " + (f"on at {at}" if enabled else "off"), ip=req.ip)
+        return json_response(200, {"ok": True, "digest": digest_view()})
+
+    @app.route("POST", "/api/digest/send")
+    @api_admin
+    def digest_send(req: Request) -> Response:
+        try:
+            cfg.request_digest_now()
+        except ConfigError as e:
+            return api_error(409, str(e))
+        db.audit("daily digest send-now requested", ip=req.ip)
+        return json_response(200, {"ok": True, "digest": digest_view()})
 
     @app.route("POST", "/api/alerts/test")
     @api_admin
