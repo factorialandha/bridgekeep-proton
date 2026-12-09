@@ -52,7 +52,7 @@ export function AnalyzerPage() {
   return (
     <div className="max-w-4xl pb-20">
       <PageHeader title="Analyzer" lead="How the analyzer decides, what it may spend on the AI, and how often it checks for mail." />
-      {params.get("done") === "live" && !msg && <p role="status" className="mb-4 text-sm text-success">Live mode is on. New mail now moves into AI-Review and AI-Quarantine (and into your folders with rules that are On); switch back to shadow here at any time.</p>}
+      {params.get("done") === "live" && !msg && <p role="status" className="mb-4 text-sm text-success">Live mode is on. New mail now moves into AI-Review and AI-Quarantine (and into your folders with rules set to Move mail); switch back to shadow here at any time.</p>}
       {msg && <p role="status" className={msg.ok ? "mb-4 text-sm text-success" : "mb-4 text-sm text-destructive"}>{msg.text}</p>}
       {unsaved.length > 0 && !dirty && (
         <Alert className="mb-6"><Info /><AlertTitle>These settings aren't saved in the portal yet</AlertTitle>

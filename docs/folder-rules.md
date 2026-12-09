@@ -97,22 +97,24 @@ budget cap still applies: over budget, only "always these senders" sorts.
 
 ## Log only first
 
-Each rule is **Off**, **Log only** or **On** (`off`, `log`, `on` in the file).
+Each rule is **Off**, **Log only** or **Move mail** (`off`, `log`, `on` in the file).
+In the portal each rule has an On/Off switch; switching it on starts it in
+Log only, and a Log only / Move mail control appears next to it.
 
 - **Log only** (the default for a new rule): the Log shows "would sort into
   Receipts", and the rule's card counts them, but nothing moves, even in
   live mode.
-- **On**: in live mode, matching mail moves. In shadow mode it still only
+- **Move mail** (`on`): in live mode, matching mail moves. In shadow mode it still only
   logs.
-- Switching a rule to On needs step-up, writes an audit entry and sends a
-  `folder_rule_on` Discord alert. Editing an On rule's text or senders also
+- Switching a rule to Move mail needs step-up, writes an audit entry and sends a
+  `folder_rule_on` Discord alert. Editing a Move mail rule's text or senders also
   needs step-up, an audit entry and an alert, and restarts its `since`, so
   only mail arriving after the edit is sorted under the new wording. Off and
   Log only need only sign-in. Deleting a rule needs step-up and a confirm
   that says deleting moves nothing back.
-- An On rule in shadow mode or while paused shows "On, waits for live mode"
-  or "On, paused".
-- While any rule is On, the go-live page, the README and docs/analyzer.md
+- A Move mail rule in shadow mode or while paused shows "Moves mail once
+  live mode is on" or "Moving paused".
+- While any rule is set to Move mail, the go-live page, the README and docs/analyzer.md
   list those folders among the places mail can move to.
 
 ## Limits
@@ -196,13 +198,17 @@ A new **Folders** page (shadcn/ui): its own sidebar item after Lists on
 desktop, under More on phones, linked from the Analyzer page and from a line
 at the top of Lists.
 
-- Cards in one column: name and an Off · Log only · On control, the
+- Cards in one column: name, an On/Off switch and, when on, a Log only ·
+  Move mail control, the
   description, one stats line ("Last 7 days: 12 would sort · 0 sorted · 0
   moved back"), and under "More options" the confidence select and the
   sender lists.
-- Empty state: one-click starters for Receipts and Newsletters, and "2 of 20
-  folders".
-- Add folder: name and description, starts in Log only.
+- Ready-made rules (Receipts, Shipping, Newsletters, Promotions, Social,
+  Travel), always listed, each with a switch: on adds it in Log only (or
+  sets an existing one back to Log only), off sets it Off without deleting
+  it. Shown first while there are no rules, below the rule cards after that.
+  None covers money or account mail.
+- Make your own rule: name and description, starts in Log only.
 - The Log shows "Sorted into Receipts" (outline badge) or "Would sort into
   Receipts" (muted, dashed), and can be filtered by folder, with the reason
   in plain words when mail stayed in Inbox ("sender not verified").
