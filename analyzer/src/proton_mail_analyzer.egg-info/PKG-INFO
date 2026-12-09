@@ -1,0 +1,7 @@
+Metadata-Version: 2.4
+Name: proton-mail-analyzer
+Version: 0.1.0
+Summary: Classifies new Proton mail with Claude and logs what it would do (shadow mode)
+Requires-Python: >=3.12
+Requires-Dist: anthropic<3,>=2.6
+Requires-Dist: PyYAML<7,>=6

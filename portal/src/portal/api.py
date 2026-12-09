@@ -244,7 +244,8 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
     def live(req: Request) -> Response:
         h = health()
         return json_response(200, {"available": bool(h.get("live_available")), "live": h.get("live") or {},
-                                   "paused": cfg.paused()})
+                                   "paused": cfg.paused(),
+                                   "folders_on": [r.folder for r in folder_rules_or_none() if r.state == "on"]})
 
     @app.route("POST", "/api/analyzer/mode")
     @api_admin
