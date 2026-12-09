@@ -29,10 +29,10 @@ def test_digest_file_round_trip(tmp_path):
     cfg.request_digest_now(now=1_000_000)
     assert cfg.digest()["send_now"] == 1_000_000
     with pytest.raises(ConfigError):
-        cfg.request_digest_now(now=1_000_100)           # one per 5 minutes
-    cfg.request_digest_now(now=1_000_400)
+        cfg.request_digest_now(now=1_000_600)           # one per 15 minutes
+    cfg.request_digest_now(now=1_000_900)
     cfg.set_digest(False, "09:00")
-    assert cfg.digest() == {"enabled": False, "time": "09:00", "send_now": 1_000_400}
+    assert cfg.digest() == {"enabled": False, "time": "09:00", "send_now": 1_000_900}
 
 
 def test_digest_file_is_read_as_data(tmp_path):
@@ -57,7 +57,7 @@ def test_summary_counts_only(log):  # noqa: F811
     portal, c, ids = log
     d = digest.summary(portal.settings, portal.db)
     assert d == {"analyzer": "ok", "checked": 3, "spam": 1, "review": 1, "protected": 1, "errors": 0,
-                 "waiting": 1, "url": f"http://localhost:{portal.port}"}
+                 "waiting": 1}
     text = digest.lines(d)
     for leak in ("spam.example", "shop.example", "WIN NOW", "statement", "script"):
         assert leak not in text

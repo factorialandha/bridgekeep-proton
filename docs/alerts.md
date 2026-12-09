@@ -42,19 +42,27 @@ need none of this.
 Once alerts are on, you can also get one message a day that sums up the last
 24 hours:
 
-> Daily digest, last 24 hours: 142 checked, 12 flagged as spam, 3 for
-> review. 2 waiting for you in Review: <https://nas.local:8443/review>
+> Daily digest, last 24 hours: 142 checked, 12 flagged as spam, 3 sent to
+> Review. 2 waiting for you in Review: <https://nas.local:8443/review>
 
 It's numbers only. It never includes a sender, a subject or anything else
 from your mail. The link goes to the portal's Review page, so it only opens
 where the portal does (your home network or a VPN).
 
+"Sent to Review" counts the last 24 hours; "waiting" counts everything in
+Review you haven't answered yet.
+
 Turn it on in the portal: **Settings > Daily digest**, choose the time and
-**Save**. The time is on the host's clock (the page shows what the host's
-clock says now). **Send one now** sends one within 5 minutes, to try it.
+**Save**. The time is on the host's 24-hour clock (the page shows what the
+host's clock says now), even if your browser shows the time box as AM/PM.
+It goes to the same channel as alerts, so alerts must be on.
+**Send one now** sends one within 5 minutes, to try it (at most one every 15
+minutes and 4 a day).
 
 If the host was off at the chosen time, the digest still goes out in the
-next 2 hours; after that it waits for the next day. `./bridgekeep alerts`
+next 2 hours, also past midnight; after that it waits for the next day. On
+the day the clocks go forward, a time that doesn't exist (such as 02:30)
+goes out an hour later. `./bridgekeep alerts`
 shows whether it's on.
 
 ## Health checks
@@ -116,20 +124,25 @@ Bridgekeep.
 
 - The portal's Settings page writes `digest.env` in its config folder
   (`BRIDGEKEEP_PORTAL_CONFIG`): `enabled=yes|no`, `time=HH:MM`, and
-  `send_now=<unix seconds>` for **Send one now** (at most one every 5
-  minutes). It's the portal user's file, so root reads it as data: a regular
+  `send_now=<unix seconds>` for **Send one now**. It's the portal user's file, so root reads it as data: a regular
   file (not a link), at most 256 bytes, each value matched against a fixed
   pattern.
 - Every 5 minutes `health-watch.sh` runs `scripts/digest.sh`. When it's due
   (once a day, in the 2 hours after the chosen time, or a fresh send-now
-  request), it runs `python -m portal digest` in the portal container. That
-  prints numbers and the portal's address only: `checked`, `spam`, `review`,
-  `protected`, `errors` (the last 24 hours, from the analyzer's log, read-only),
-  `waiting` (unanswered in Review) and `url`.
+  request: root allows one every 15 minutes and 4 a day, whatever the file
+  says), it runs `python -m portal digest` in the portal container, with a
+  60-second timeout and at most 4 KiB of output kept. That prints numbers
+  only: `checked`, `spam`, `review`, `protected`, `errors` (the last 24 hours,
+  from the analyzer's log, read-only) and `waiting` (unanswered in Review).
+- The link is built by root from `.env` (`PORTAL_PORT`, `PORTAL_ADDRESS`,
+  `PORTAL_HOSTS`, the same rule as `./bridgekeep status`). A link in Discord
+  never comes from a container. The read of `digest.env` has a 5-second
+  timeout, so a file swapped for a FIFO can't stall the health check.
 - `scripts/notify.sh digest` checks each value (digits only; an `https://` or
   `http://` address with a port) and drops anything else, then builds the
   message from fixed wording. The link is in `<...>`, so Discord shows no
-  preview. If the portal doesn't answer, the message says so and has no
+  preview. Digests don't count towards the hourly alert cap, so they never
+  crowd out a real alert. If the portal doesn't answer, the message says so and has no
   numbers.
 - The result (`sent`, `no_webhook`, `not_sent`, `no_portal`) goes to
   `state/digest-last`, and from there to `host.env` (`digest_last_ts`,

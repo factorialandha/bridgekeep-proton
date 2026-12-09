@@ -491,7 +491,7 @@ class PortalConfig:
     DIGEST = "digest.env"
     MAX_DIGEST_BYTES = 256
     DIGEST_DEFAULT_TIME = "08:00"
-    SEND_NOW_GAP = 300          # one "send now" per 5 minutes (the host's round)
+    SEND_NOW_GAP = 900          # one "send now" per 15 minutes (scripts/digest.sh caps it too)
 
     def digest(self) -> dict:
         """{"enabled": bool, "time": "HH:MM", "send_now": unix seconds or 0}."""
@@ -531,7 +531,7 @@ class PortalConfig:
         with self._lock:
             d = self.digest()
             if 0 <= now - d["send_now"] < self.SEND_NOW_GAP:
-                raise ConfigError("A digest is already on its way. It goes out within 5 minutes.")
+                raise ConfigError("You can send one every 15 minutes. Try again a little later.")
             self._write_digest(d["enabled"], d["time"], now)
 
     def _write_digest(self, enabled: bool, time_of_day: str, send_now: int) -> None:

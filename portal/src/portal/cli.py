@@ -133,8 +133,13 @@ def cmd_digest(_args) -> int:
     """Counts for the last 24 hours and the Review address, for scripts/digest.sh."""
     from . import digest
 
-    s = settings.load()
-    print(digest.lines(digest.summary(s, DB(s.db_path))), end="")
+    try:
+        s = settings.load()
+        text = digest.lines(digest.summary(s, DB(s.db_path)))
+    except Exception as e:  # noqa: BLE001  the host then reports "portal isn't answering"
+        print(f"portal digest: {type(e).__name__}", file=sys.stderr)
+        return 1
+    print(text, end="")
     return 0
 
 

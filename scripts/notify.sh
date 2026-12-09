@@ -150,12 +150,13 @@ send() {
   touch "$state/sent"
   awk -v t=$((now - 3600)) '$1 > t' "$state/sent" >"$state/sent.tmp" && mv "$state/sent.tmp" "$state/sent"
   # secret_changed and a mode change always go out: a change you didn't make must never be capped away.
-  if [[ $ev != secret_changed && $ev != analyzer_mode_changed ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
+  # The digest has its own caps (scripts/digest.sh) and never uses up real alerts.
+  if [[ $ev != secret_changed && $ev != analyzer_mode_changed && $ev != daily_digest ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
     say "already sent $MAX_PER_HOUR alerts this hour; '$ev' was only logged: $text"; return 0
   fi
   if post "$url" "$text"; then
     printf '%s %s\n' "$now" "$key" >"$state/last-$ev"
-    printf '%s %s\n' "$now" "$ev" >>"$state/sent"
+    [[ $ev == daily_digest ]] || printf '%s %s\n' "$now" "$ev" >>"$state/sent"
     RESULT=sent
     say "sent '$ev' to Discord"
   else
@@ -203,8 +204,9 @@ flush() {
 }
 
 # digest KEY=VALUE...: the daily digest, from `python -m portal digest` (via
-# scripts/digest.sh). Every value is checked against a fixed pattern, numbers
-# and the portal's own address only, so nothing from a message can get in.
+# scripts/digest.sh, which adds url= from .env). Every value is checked
+# against a fixed pattern, numbers and the portal's address only, so nothing
+# from a message can get in.
 # portal=down (scripts/digest.sh couldn't ask the portal) sends a short note
 # instead. Exit 0 when Discord took it, 3 with no webhook, 1 otherwise.
 digest() {
@@ -221,13 +223,13 @@ digest() {
   done
   review=${url:+ Review: <$url/review>}
   if [[ $portal == down ]]; then
-    text="Daily digest: the admin portal isn't answering, so there are no numbers today. On the host, run: ./bridgekeep status"
+    text="Daily digest: the admin portal isn't answering, so there are no numbers today. Open the portal; if it won't load, on the host run: ./bridgekeep status"
   elif [[ $analyzer == not_set_up ]]; then
     text="Daily digest: the analyzer isn't set up, so there's nothing to count yet.${url:+ Portal: <$url>}"
   elif [[ $analyzer != ok ]]; then
     text="Daily digest: the analyzer's log couldn't be read just now, so there are no numbers today.${review}"
   else
-    text="Daily digest, last 24 hours: ${n[checked]:-0} checked, ${n[spam]:-0} flagged as spam, ${n[review]:-0} for review"
+    text="Daily digest, last 24 hours: ${n[checked]:-0} checked, ${n[spam]:-0} flagged as spam, ${n[review]:-0} sent to Review"
     (( ${n[protected]:-0} > 0 )) && text+=", ${n[protected]} kept by your Never trash list"
     (( ${n[errors]:-0} > 0 )) && text+=", ${n[errors]} couldn't be checked"
     text+="."
