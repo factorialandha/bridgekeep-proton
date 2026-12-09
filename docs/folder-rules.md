@@ -204,9 +204,10 @@ at the top of Lists.
   moved back"), and under "More options" the confidence select and the
   sender lists.
 - Ready-made rules (Receipts, Shipping, Newsletters, Promotions, Social,
-  Travel), each with a switch that adds it in Log only; shown first while
-  there are no rules, below the rule cards after that. None covers money or
-  account mail.
+  Travel), always listed, each with a switch: on adds it in Log only (or
+  sets an existing one back to Log only), off sets it Off without deleting
+  it. Shown first while there are no rules, below the rule cards after that.
+  None covers money or account mail.
 - Make your own rule: name and description, starts in Log only.
 - The Log shows "Sorted into Receipts" (outline badge) or "Would sort into
   Receipts" (muted, dashed), and can be filtered by folder, with the reason

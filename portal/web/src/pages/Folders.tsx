@@ -79,32 +79,40 @@ export function FoldersPage() {
 function ReadyCard({ data, onDone }: { data: FoldersData; onDone: () => void }) {
   const [err, setErr] = useState("")
   const [busy, setBusy] = useState("")
-  const ready = READY.filter((x) => !data.rules.some((r) => r.folder.toLowerCase() === x.folder.toLowerCase()))
-  if (ready.length === 0) return null
   const full = data.rules.length >= data.max_rules
-  const enable = (x: (typeof READY)[number]) => {
+  const ruleOf = (x: (typeof READY)[number]) => data.rules.find((r) => r.folder.toLowerCase() === x.folder.toLowerCase())
+  // On: add it (Log only) or switch the existing rule back to Log only. Off: set it Off (kept, not deleted).
+  const toggle = (x: (typeof READY)[number], on: boolean) => {
+    const r = ruleOf(x)
     setErr(""); setBusy(x.folder)
-    api.post("/api/folders/add", { folder: x.folder, describe: x.describe }).then(onDone, (e: ApiError) => setErr(e.message)).finally(() => setBusy(""))
+    const req = r ? api.post("/api/folders/state", { id: r.id, state: on ? "log" : "off" })
+      : api.post("/api/folders/add", { folder: x.folder, describe: x.describe })
+    req.then(onDone, (e: ApiError) => setErr(e.message)).finally(() => setBusy(""))
   }
   return (
     <Card className="gap-4">
       <CardHeader>
         <CardTitle className="flex items-baseline gap-2">Ready-made rules
           <span className="text-sm font-normal text-muted-foreground tabular-nums">{data.rules.length} of {data.max_rules} in use</span></CardTitle>
-        <CardDescription>Switch one on to start it in Log only: it shows in the Log what it would sort, and nothing moves. You can change the wording afterwards.</CardDescription>
+        <CardDescription>Switch one on to start it in Log only: it shows in the Log what it would sort, and nothing moves. Its card above lets you change the wording or set it to Move mail.</CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="divide-y">
-          {ready.map((x) => (
-            <li key={x.folder} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-              <div className="min-w-0">
-                <Label htmlFor={`ready-${x.folder}`} className="font-medium">{x.folder}</Label>
-                <p className="text-sm text-muted-foreground">{x.describe}</p>
-              </div>
-              <Switch id={`ready-${x.folder}`} checked={busy === x.folder} onCheckedChange={(v) => v && enable(x)}
-                disabled={!data.writable || full || busy !== ""} aria-describedby={err ? "ready-err" : undefined} />
-            </li>
-          ))}
+          {READY.map((x) => {
+            const r = ruleOf(x)
+            const on = Boolean(r && r.state !== "off")
+            return (
+              <li key={x.folder} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <Label htmlFor={`ready-${x.folder}`} className="font-medium">{x.folder}
+                    {r?.state === "on" && <Badge variant="outline" className="ml-2 font-normal">Moves mail</Badge>}</Label>
+                  <p className="text-sm text-muted-foreground">{r ? r.describe : x.describe}</p>
+                </div>
+                <Switch id={`ready-${x.folder}`} checked={on} onCheckedChange={(v) => toggle(x, v)}
+                  disabled={!data.writable || busy !== "" || (!r && full)} aria-describedby={err ? "ready-err" : undefined} />
+              </li>
+            )
+          })}
         </ul>
         {err && <p id="ready-err" role="alert" className="mt-3 text-sm text-destructive">{err}</p>}
       </CardContent>
@@ -196,23 +204,23 @@ function RuleCard({ rule: r, data, onChange }: { rule: FolderRule; data: Folders
 
   return (
     <Card id={id} className="gap-4">
-      <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <CardTitle className="flex flex-wrap items-center gap-2 break-all"><FolderInput className="size-4 text-muted-foreground" aria-hidden="true" /> {r.folder}</CardTitle>
-          {note && <Badge variant="outline" className="mt-1.5">{note}</Badge>}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {r.state !== "off" && (
-            <ToggleGroup type="single" variant="outline" size="sm" value={r.state} onValueChange={setState} aria-label={`${r.folder}: Log only or Move mail`} disabled={!data.writable}>
-              <ToggleGroupItem value="log" className="px-3">Log only</ToggleGroupItem>
-              <ToggleGroupItem value="on" className="px-3">Move mail</ToggleGroupItem>
-            </ToggleGroup>
-          )}
-          <div className="flex items-center gap-2">
+      <CardHeader className="gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle className="flex min-w-0 items-center gap-2 break-all"><FolderInput className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /> {r.folder}</CardTitle>
+          <div className="flex shrink-0 items-center gap-2">
             <Switch id={`${id}-on`} checked={r.state !== "off"} onCheckedChange={(v) => setState(v ? "log" : "off")} disabled={!data.writable} />
             <Label htmlFor={`${id}-on`} className="w-7">{r.state !== "off" ? "On" : "Off"}</Label>
           </div>
         </div>
+        {r.state !== "off" && (
+          <div className="flex flex-wrap items-center gap-3">
+            <ToggleGroup type="single" variant="outline" size="sm" value={r.state} onValueChange={setState} aria-label={`${r.folder}: Log only or Move mail`} disabled={!data.writable}>
+              <ToggleGroupItem value="log" className="px-3">Log only</ToggleGroupItem>
+              <ToggleGroupItem value="on" className="px-3">Move mail</ToggleGroupItem>
+            </ToggleGroup>
+            {note && <Badge variant="outline">{note}</Badge>}
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-1.5">
