@@ -134,8 +134,7 @@ count.
 - **One message**: the Log entry of a sorted message has **Move back to
   Inbox**. It moves back, and the sender and subject is never sorted again.
   After two move-backs from the same sender out of the same folder, that
-  sender is never sorted into it again (shown on the rule's card, with a
-  button to clear it).
+  sender is never sorted into it again (the Log says why).
 - **A whole rule**: the rule's card has **Move back everything it sorted**
   for the last 1, 7 or 30 days. A dialog shows the count first ("Move 42
   messages from Receipts back to Inbox, and turn this rule off?"), then

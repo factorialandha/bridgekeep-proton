@@ -7,7 +7,9 @@ The portal appends one JSON object per line to ``<portal_dir>/feedback.jsonl``:
 
 and rotates the file to ``feedback.jsonl.1`` at 1 MB. Clearing an answer in
 the portal appends the same line with ``"label": "withdrawn"``, which deletes
-the stored correction for that message_key (as if it had never been given). The analyzer reads only
+the stored correction for that message_key (as if it had never been given).
+``"label": "inbox"`` on a message a folder rule sorted moves it back to INBOX
+(docs/folder-rules.md); it says nothing about spam. The analyzer reads only
 what is new since last time (by inode and offset, kept in the state table),
 with the same hardened open as the list files. Lines over 1 KB, malformed
 lines and unknown labels are counted and skipped, never echoed.
@@ -48,6 +50,7 @@ SCOPES = ("message", "sender", "domain")
 NOT_SPAM = ("legitimate", "promotional")
 SPAM = ("spam", "phishing")
 WITHDRAWN = "withdrawn"  # the portal cleared its answer for this message
+BACK_TO_INBOX = "inbox"  # folder rules: move this sorted message back to INBOX
 TRUSTED_AFTER = 2        # "not spam" answers before a verified domain is never quarantined
 STATE_KEY = "feedback:pos"
 
@@ -100,7 +103,7 @@ def parse_line(line: bytes) -> tuple[str, int, str, str] | None:
     key, label, scope, ts = obj.get("message_key"), obj.get("label"), obj.get("scope", "message"), obj.get("ts")
     if not isinstance(key, str) or not 0 < len(key) <= 200 or not key.isprintable():
         return None
-    if (label not in LABELS and label != WITHDRAWN) or scope not in SCOPES:
+    if (label not in LABELS and label not in (WITHDRAWN, BACK_TO_INBOX)) or scope not in SCOPES:
         return None
     if isinstance(ts, bool) or not isinstance(ts, int) or ts < 0:
         return None
@@ -186,7 +189,7 @@ class Feedback:
 
 def agreement(store: Store) -> dict:
     """How often the model agreed with the corrections, for `analyzer feedback`."""
-    rows = store.feedback_rows()
+    rows = [r for r in store.feedback_rows() if r["label"] != BACK_TO_INBOX]   # not a spam answer
     judged = [r for r in rows if r["model_label"]]
     agree = sum(1 for r in judged
                 if (r["label"] in SPAM) == (r["model_label"] in SPAM))

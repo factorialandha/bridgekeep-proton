@@ -41,6 +41,8 @@ class Config:
     max_per_hour: int = 120
     max_per_day: int = 1000
     max_moves_per_day: int = 200       # live mode: moves a day before falling back to log only
+    max_sorts_per_day: int = 300       # folder rules: sorts a day (separate from spam moves)
+    max_sorts_per_folder_hour: int = 30
     body_chars: int = 3000
     lists_dir: str = "/config/lists"
     db_path: str = "/data/analyzer.db"
@@ -97,6 +99,10 @@ class Config:
 
     def quarantine_mailbox(self) -> str:
         return modes.mailbox(self.quarantine_folder)
+
+    def own_folders(self) -> tuple[str, ...]:
+        """The analyzer's own folder names: never a folder rule's target."""
+        return (self.review_folder, self.quarantine_folder, self.digest_folder)
 
     def read_api_key(self) -> str:
         return read_secret(self.api_key_file, "API key")
@@ -203,6 +209,9 @@ def load(path: str | None = None) -> Config:
     cfg.max_per_hour = _num(lim, "max_per_hour", cfg.max_per_hour, 1, 10_000, cfg.problems, int)
     cfg.max_per_day = _num(lim, "max_per_day", cfg.max_per_day, 1, 100_000, cfg.problems, int)
     cfg.max_moves_per_day = _num(lim, "max_moves_per_day", cfg.max_moves_per_day, 0, 5000, cfg.problems, int)
+    cfg.max_sorts_per_day = _num(lim, "max_sorts_per_day", cfg.max_sorts_per_day, 0, 5000, cfg.problems, int)
+    cfg.max_sorts_per_folder_hour = _num(lim, "max_sorts_per_folder_hour", cfg.max_sorts_per_folder_hour,
+                                         1, 500, cfg.problems, int)
     cfg.body_chars = _num(lim, "body_chars", cfg.body_chars, 200, 20_000, cfg.problems, int)
     cfg.lists_dir = str(data.get("lists_dir", cfg.lists_dir))
     cfg.db_path = str(data.get("db", cfg.db_path))

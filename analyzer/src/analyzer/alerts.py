@@ -17,7 +17,8 @@ log = logging.getLogger("analyzer.alerts")
 
 ALERT_DIR = "/run/bridgekeep/alerts"
 EVENTS = frozenset({"budget_cap", "login_expired", "health_failed", "health_recovered",
-                    "analyzer_mode_changed", "move_cap", "imap_refused"})
+                    "analyzer_mode_changed", "move_cap", "imap_refused", "sort_cap",
+                    "folder_rule_on"})
 MAX_DETAIL = 200
 MAX_FILE = 1024
 

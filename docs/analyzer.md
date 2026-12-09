@@ -73,10 +73,33 @@ From then on:
 - At most 200 moves a day by default (portal: **Analyzer > Advanced**). After
   that it only logs until midnight UTC, and you get one alert.
 - Answering "not spam" on a moved message moves it back to the inbox.
+- If you have **folder rules** switched On, mail the analyzer keeps can also
+  move into those folders (next section).
 
 To go back to shadow mode, use the portal's **Analyzer** page, press Pause, or
 run `./bridgekeep analyzer shadow` on the host, which works even with the
 portal down.
+
+## Folder rules
+
+On the portal's **Folders** page you can describe, in plain English, what
+belongs in a folder of your own ("Receipts and order confirmations from
+shops"). For mail it would keep in the inbox, the AI also says which of your
+folders fits, and in live mode the message is moved there.
+
+- Only mail already judged fine is sorted, only from DMARC-verified senders,
+  and never mail from a protected sender, with a protected subject word, or
+  with text aimed at AI filters. Spam handling always comes first.
+- Every rule starts in **Log only**: the Log shows "would sort into ...", and
+  nothing moves until you switch it **On** (password again, and a Discord
+  alert).
+- Only your listed folders, never Inbox, Trash, Spam, Sent or the AI
+  folders. Up to 20 rules.
+- At most 300 sorts a day, and 30 into one folder within an hour, by default.
+- **Move back to Inbox** on a Log entry undoes one message; a rule's card can
+  move back everything it sorted.
+
+Full design and safety rules: [folder-rules.md](folder-rules.md).
 
 ## Spending
 
@@ -133,7 +156,8 @@ newsletters where it's safe. See [portal.md](portal.md#unsubscribe).
 ## Who sees your mail
 
 The vendor you choose receives the extracted fields above for each new
-message, and for older mail you confirm. Check your plan's data-use terms.
+message, and for older mail you confirm, plus the names and descriptions of
+your folder rules that are Log only or On. Check your plan's data-use terms.
 Google's free Gemini tier and some OpenAI settings may use API data to improve
 their products, so use a paid plan with data sharing off, or zero retention. A
 local model keeps everything at home. Over plain `http` (allowed only to an
@@ -152,7 +176,8 @@ The analyzer runs as three locked-down containers:
 - The analyzer never holds the Bridge password. It signs in to `imap-proxy`
   with its own token, and the proxy forwards only a short list of read
   commands. In live mode it also allows moves between the inbox and the two AI
-  folders, and checks the mode again for every move.
+  folders, or the folders of rules that are On, and checks the mode and the
+  rules again for every move.
 - The only way to the internet is `egress-proxy`, which allows only the
   vendor you chose. TLS runs end to end, so the proxy never sees mail.
 - All three are read-only, drop every Linux capability, and have memory and

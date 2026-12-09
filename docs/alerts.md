@@ -11,6 +11,8 @@ webhook set up, alerts are only logged.
 | Not healthy / healthy again | A container was unhealthy or stopped on two checks in a row, and when it recovers. |
 | Disk nearly full | Free space on the disk with Bridgekeep's data is under 10% or 5 GiB. |
 | Budget reached | The analyzer reached its monthly model budget. It keeps sorting with your rules and lists, without the model, until the 1st. |
+| Folder sorting limit | Folder rules reached their daily limit, or one folder got too much mail within an hour. Mail stays in Inbox meanwhile. |
+| Folder rule on | A folder rule was switched On, or edited while On. If you didn't do it, set it to Off on the Folders page. |
 
 ## Turning it on
 
@@ -99,7 +101,7 @@ spool folder, and the host sends it within 5 minutes.
 
 | Container | Folder in the container | Owner | May send |
 |---|---|---|---|
-| analyzer, imap-proxy | `/run/bridgekeep/alerts` | 10002 | `budget_cap`, `login_expired`, `health_failed`, `health_recovered`, `analyzer_mode_changed`, `move_cap`, `imap_refused` |
+| analyzer, imap-proxy | `/run/bridgekeep/alerts` | 10002 | `budget_cap`, `login_expired`, `health_failed`, `health_recovered`, `analyzer_mode_changed`, `move_cap`, `imap_refused`, `sort_cap`, `folder_rule_on` |
 | admin portal | `/run/bridgekeep/alerts` | 10003 | `login_expired`, `update_waiting` |
 
 One alert per file. Write it as `NAME.tmp`, then rename it to `NAME.alert`,
