@@ -40,6 +40,11 @@ cd "$(dirname "$0")/.."
 root=$PWD
 
 say() { printf 'pull: %s\n' "$*" >&2; }
+# Output from an image's smoke test, shown on the terminal: no control
+# characters (escape sequences) besides tab and newline.
+plain() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
+# Exit 5's reason always starts with this, and setup checks it.
+SMOKE_FAILED="The image's signature was fine, but it failed the smoke test on this host"
 skip() { say "$*"; exit 4; }
 die() { say "$*"; exit 1; }
 
@@ -64,7 +69,7 @@ signed_branch=preview channel=preview pubkey=keys/cosign.pub
 [[ $(git rev-parse --abbrev-ref HEAD 2>/dev/null) == main ]] \
   && signed_branch=main channel=latest pubkey=keys/cosign-main.pub
 [[ -s $pubkey ]] || skip "no $pubkey in this checkout yet, so there is nothing to verify against"
-[[ -n ${IMAGE_SOURCE_REPO:-} ]] || die "images.env has no IMAGE_SOURCE_REPO"
+[[ -n ${IMAGE_SOURCE_REPO:-} ]] || die "This checkout's images.env has no IMAGE_SOURCE_REPO, so the image can't be checked."
 commit_tag=$signed_branch-${commit:0:12}
 candidates=("$commit_tag" "$channel")
 
@@ -116,7 +121,7 @@ if [[ -z $ref ]]; then
 fi
 
 say "verified $ref ($digest); pulling it"
-docker pull -q "$repo@$digest" >/dev/null || die "pull of $repo@$digest failed"
+docker pull -q "$repo@$digest" >/dev/null || die "The download of the verified image failed. Check the network and try again."
 
 label() { docker image inspect -f "{{index .Config.Labels \"$1\"}}" "$repo@$digest"; }
 if [[ $what == bridge ]]; then
@@ -130,14 +135,14 @@ if [[ $what == bridge ]]; then
   # relay) must be this checkout's too. Right after a push, the commit's own
   # image isn't published yet and the channel tag still points at an older
   # build; smoke-testing that with this checkout's tests would fail.
-  want_recipe=$(bash scripts/build.sh --recipe)
+  want_recipe=$(bash scripts/build.sh --recipe) || skip "couldn't work out this checkout's Bridgekeep part (scripts/build.sh --recipe); building locally instead"
   [[ $(label bridgekeep.recipe) == "$want_recipe" ]] \
-    || skip "the published image has an older Bridgekeep part (startup script, sign-in broker or mail-apps relay) than this checkout, usually because the new one is still being published; building locally instead"
+    || skip "the published image has an different Bridgekeep part (startup script, sign-in broker or mail-apps relay) from this checkout, usually because the new one is still being published; building locally instead"
   docker tag "$repo@$digest" "$IMAGE:pulled"
   IMAGE=$IMAGE:pulled bash tests/smoke.sh >"$work/smoke.log" 2>&1 \
-    || { tail -n 40 "$work/smoke.log" >&2; docker image rm "$IMAGE:pulled" >/dev/null 2>&1 || true
-         why=$(sed -n 's/^FAIL: //p' "$work/smoke.log" | tail -n1)
-         say "the signed image failed the smoke test on this host${why:+: $why}"; exit 5; }
+    || { tail -n 40 "$work/smoke.log" | plain >&2; docker image rm "$IMAGE:pulled" >/dev/null 2>&1 || true
+         why=$(sed -n 's/^FAIL: //p' "$work/smoke.log" | tail -n1 | plain | cut -c1-200)
+         say "$SMOKE_FAILED${why:+ ($why)}."; exit 5; }
   docker tag "$repo@$digest" "$IMAGE:$BRIDGE_VERSION"
   docker tag "$repo@$digest" "$IMAGE:local"
   docker image rm "$IMAGE:pulled" >/dev/null 2>&1 || true
@@ -156,8 +161,8 @@ else
            --user "$(id -u):$(id -g)" -v "$root/analyzer/tests/fixtures:/mail:ro" \
            "$repo@$digest" check --no-model --db :memory: /mail \
          && docker run --rm --network none --read-only --cap-drop ALL "$repo@$digest" config; } >"$work/smoke.log" 2>&1; then
-    tail -n 20 "$work/smoke.log" >&2
-    say "the signed image failed its smoke test on this host"; exit 5
+    tail -n 20 "$work/smoke.log" | plain >&2
+    say "$SMOKE_FAILED."; exit 5
   fi
   docker tag "$repo@$digest" "$ANALYZER_IMAGE:local"
   say "ready: $ANALYZER_IMAGE:local from $ref"

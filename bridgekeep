@@ -287,14 +287,17 @@ pull_signed() {
     0) return 0 ;;
     4) grep -q 'not signed in' "$logf" && PULL_HINT=true
        note "Building here instead: ${why:-no published image}"; return 4 ;;
-    5) # Signed correctly, so not tampering; it just didn't pass here. Build
-       # here instead: the same smoke test then runs on that build (step 4),
-       # and if it fails too, its full log shows why.
-       note "The downloaded $what image's signature was fine, but it ${why#the signed image }"
-       note "Building here instead (5 to 15 minutes)"; return 4 ;;
+    5) # Signed correctly, so not tampering; it just didn't pass here, so
+       # build here instead. Bridge: step 4 smoke-tests that build too, and
+       # its full log shows why if it fails again. Exit 5 counts only with
+       # pull-image.sh's own wording; anything else stops, as below.
+       if [[ $why == "The image's signature was fine, but it failed the smoke test on this host"* ]]; then
+         note "$why"; note "Building here instead."; return 4
+       fi
+       show_log "$logf"; fail "${why:-The published $what image could not be checked.}" "./bridgekeep setup --build (builds from source on this computer)" ;;
     *) show_log "$logf"
        fail "${why:-The published $what image could not be checked.}" \
-         "nothing was installed. To build from source on this host instead: ./bridgekeep setup --build" ;;
+         "./bridgekeep setup --build (builds from source on this computer)" ;;
   esac
 }
 
