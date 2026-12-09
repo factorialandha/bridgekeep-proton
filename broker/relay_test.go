@@ -44,12 +44,16 @@ func upstream(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-func startRelay(t *testing.T, allow []string, max int) (addr string, r *relay) {
+func startRelay(t *testing.T, allow []string, max int, deny ...string) (addr string, r *relay) {
 	t.Helper()
 	cfg := relayConfig{dir: t.TempDir(), names: []string{"mail.local", "192.168.1.20"}, max: max}
 	for _, a := range allow {
 		_, n, _ := net.ParseCIDR(a)
 		cfg.allow = append(cfg.allow, n)
+	}
+	for _, a := range deny {
+		_, n, _ := net.ParseCIDR(a)
+		cfg.deny = append(cfg.deny, n)
 	}
 	r, err := newRelay(cfg)
 	if err != nil {
@@ -107,6 +111,14 @@ func TestRelayRefusesOtherNetworks(t *testing.T) {
 	_, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true})
 	if err == nil {
 		t.Fatal("a connection from outside RELAY_ALLOW was served")
+	}
+}
+
+func TestRelayDenyWinsOverAllow(t *testing.T) {
+	addr, _ := startRelay(t, defaultAllow, 4, "127.0.0.1/32")
+	if c, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true}); err == nil {
+		c.Close()
+		t.Fatal("a connection from a RELAY_DENY address was served")
 	}
 }
 

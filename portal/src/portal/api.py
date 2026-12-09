@@ -751,7 +751,6 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
         v["writable"] = drop.writable()
         v["when_text"] = when(v["when"]) if v["when"] else ""
         v["since_text"] = when(v["since"]) if v["since"] else ""
-        v["portal_lan"] = s.lan
         try:
             st = brk().status()
             v["account"] = st["account"] if st["state"] == "signed_in" else ""
@@ -772,16 +771,20 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
         if not isinstance(b.get("on"), bool):
             return api_error(400, "Say whether to turn it on or off.")
         on = b["on"]
+        address = b.get("address") or ""
+        if on and address and (not isinstance(address, str)
+                               or address not in mail_apps.state(account.host_status_dir, False)["addresses"]):
+            return api_error(400, "Choose one of this computer's home-network addresses.")
         if on:
             if b.get("confirm") is not True:
                 return api_error(400, "Confirm that devices on your network may reach your mail.")
             if time.time() - req.session.reauth_at > s.reauth_window:
                 return api_error(401, STEP_UP, step_up=True)
         try:
-            drop.request_mail_apps(on)
+            drop.request_mail_apps(on, address if on else "")
         except DropError as e:
             return api_error(400, str(e))
-        db.audit(f"mail apps on the network: {'on' if on else 'off'} requested", ip=req.ip)
+        db.audit(f"mail apps on the network: {'on' if on else 'off'} requested", target=address if on else "", ip=req.ip)
         return json_response(200, mail_apps_view())
 
     @app.route("POST", "/api/mail-apps/password")
@@ -807,10 +810,8 @@ def register(app, ctx, *, throttled, failed, wait_msg, analyzer_health, cli_urls
                 e.code, "The sign-in service refused. Check the Status page.")
             return api_error(e.code if e.code in (404, 409, 429) else 502, msg)
         db.audit("mail apps: password shown", target=user, ip=req.ip)
-        try:
-            return json_response(200, {"username": user, "password": pw})
-        finally:
-            pw = ""
+        drop.mail_apps_password_shown()   # Discord hears of it too (host, best effort)
+        return json_response(200, {"username": user, "password": pw})
 
     @app.route("GET", "/api/mail-apps/cert")
     @api_admin

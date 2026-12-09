@@ -85,9 +85,11 @@ services:
       BROKER_GID: "10010"       # the socket's group: bridge and portal only
       BROKER_CRED_GID: "10011"  # the saved Bridge password's group: bridge and imap-proxy only
       BROKER_PEER_UIDS: "10003" # the portal's user; nobody else may use the socket
-      # Mail apps on the network (docs/mail-apps.md): on turns on SMTP
-      # forwarding for the relay and lets the portal show the Bridge password.
+      # Mail apps on the network (docs/mail-apps.md): on opens IMAP and SMTP
+      # forwarders on the mail-apps-up address only (the relay's network) and
+      # lets the portal show the Bridge password.
       MAIL_APPS: ${MAIL_APPS:-off}
+      MAIL_APPS_BIND_ADDR: ${BRIDGE_APPS_IP:-172.31.252.10}
       BROKER_APP_PASSWORD: ${MAIL_APPS:-off}
     group_add: ["10010", "10011"]
     volumes:
@@ -99,6 +101,8 @@ services:
       mail:
         ipv4_address: ${BRIDGE_MAIL_IP:-172.31.253.10}
         aliases: [bridge]
+      mail-apps-up:             # the mail-apps relay only; listens here only with MAIL_APPS=on
+        ipv4_address: ${BRIDGE_APPS_IP:-172.31.252.10}
     stop_grace_period: 30s
 
   # One-shot interactive login. Its output is NOT sent to docker logs,
@@ -220,7 +224,7 @@ services:
   # Bridge accepts a password without TLS, so the network never reaches it
   # directly: the relay speaks TLS from the first byte with its own
   # certificate, refuses addresses outside home-network ranges, and passes
-  # the stream to Bridge over the internal mail network. Its own user, no
+  # the stream to Bridge over its own internal network. Its own user, no
   # Bridge data, no secrets, no route to the internet. Started and stopped by
   # scripts/mail-apps.sh (the portal's switch, or ./bridgekeep mail-apps).
   mail-apps:
@@ -242,7 +246,11 @@ services:
     pids_limit: 64
     environment:
       RELAY_NAMES: ${MAIL_APPS_NAMES:-}
-      RELAY_ROUTES: "1993=bridge:1143,1465=bridge:1025"
+      RELAY_ROUTES: "1993=${BRIDGE_APPS_IP:-172.31.252.10}:1143,1465=${BRIDGE_APPS_IP:-172.31.252.10}:1025"
+      # Never a client: the published side's gateway (what every client looks
+      # like when Docker's userland proxy forwards) and Bridgekeep's own networks.
+      RELAY_DENY: "${MAIL_LAN_GATEWAY:-172.31.251.1}/32,${BRIDGE_APPS_SUBNET:-172.31.252.0/24},${BRIDGE_MAIL_SUBNET:-172.31.253.0/24}"
+      RELAY_MAX: "16"
     # One LAN address, never 0.0.0.0 (scripts/mail-apps.sh picks it).
     ports:
       - "${MAIL_APPS_ADDRESS:-127.0.0.1}:${MAIL_APPS_IMAP_PORT:-993}:1993"
@@ -250,7 +258,7 @@ services:
     volumes:
       - mail-apps-tls:/mail-apps   # the relay's own key and certificate
     networks:
-      mail: {}                  # to Bridge
+      mail-apps-up: {}          # to Bridge (its mail-apps forwarders only)
       mail-lan: {}              # the published side
     healthcheck:
       test: ["CMD", "/usr/local/bin/bridgekeep-broker", "relay-health"]
@@ -387,3 +395,14 @@ networks:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
       com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: ${MAIL_LAN_SUBNET:-172.31.251.0/24}
+          gateway: ${MAIL_LAN_GATEWAY:-172.31.251.1}
+  # Internal: Bridge and the mail-apps relay only. Bridge's SMTP forwarder for
+  # mail apps listens here, so nothing on `mail` (imap-proxy) can send mail.
+  mail-apps-up:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BRIDGE_APPS_SUBNET:-172.31.252.0/24}

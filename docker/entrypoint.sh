@@ -17,9 +17,13 @@ FORWARD_SMTP_PORT=${FORWARD_SMTP_PORT:-1025}
 FORWARD_BIND_ADDRS=${FORWARD_BIND_ADDRS:-}   # space separated; empty = every non-loopback IPv4
 FORWARD_IMAP=${FORWARD_IMAP:-true}            # turn each forwarder on or off
 FORWARD_SMTP=${FORWARD_SMTP:-false}         # SMTP is off unless asked for
-# Mail apps on the network (docs/mail-apps.md) send through Bridge, so the
-# relay needs SMTP; it reaches it on the internal mail network only.
-[[ ${MAIL_APPS:-off} == on ]] && FORWARD_SMTP=true
+# Mail apps on the network (docs/mail-apps.md): with MAIL_APPS=on, IMAP and
+# SMTP forwarders on MAIL_APPS_BIND_ADDR only, Bridge's address on the
+# mail-apps-up network, which only the mail-apps relay joins. So nothing on
+# the mail network (imap-proxy) gains SMTP, and the relay has its own slots.
+MAIL_APPS=${MAIL_APPS:-off}
+MAIL_APPS_BIND_ADDR=${MAIL_APPS_BIND_ADDR:-}
+MAIL_APPS_MAX_CHILDREN=${MAIL_APPS_MAX_CHILDREN:-16}
 FORWARD_MAX_CHILDREN=${FORWARD_MAX_CHILDREN:-32} # per listener; shares pids_limit with Bridge
 BRIDGE_RUN_ARGS=${BRIDGE_RUN_ARGS:---noninteractive}
 BRIDGE_LOG_LEVEL=${BRIDGE_LOG_LEVEL:-info}
@@ -105,7 +109,19 @@ listen_addrs() {
 
 pids=()
 
+start_mail_apps_forwarders() {
+  [[ $MAIL_APPS == on ]] || return 0
+  [[ $MAIL_APPS_BIND_ADDR =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { log "mail apps: no MAIL_APPS_BIND_ADDR, not forwarding"; return 0; }
+  local p
+  for p in "$BRIDGE_IMAP_PORT" "$BRIDGE_SMTP_PORT"; do
+    log "mail apps: forwarding $MAIL_APPS_BIND_ADDR:$p -> 127.0.0.1:$p (for the mail-apps relay only)"
+    socat "TCP4-LISTEN:$p,bind=$MAIL_APPS_BIND_ADDR,fork,reuseaddr,max-children=$MAIL_APPS_MAX_CHILDREN" "TCP4:127.0.0.1:$p" &
+    pids+=($!)
+  done
+}
+
 start_forwarders() {
+  start_mail_apps_forwarders
   if [[ $FORWARD_IMAP != true && $FORWARD_SMTP != true ]]; then
     log "forwarders disabled"; return
   fi

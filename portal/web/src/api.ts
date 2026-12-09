@@ -229,7 +229,10 @@ export interface MailAppsData {
   /** "ok", or "refused: <why>" for the last request. */
   result: string
   cert: boolean
-  portal_lan: boolean
+  /** The relay container's health: healthy, starting, unhealthy, ... ("" when off). */
+  health: string
+  /** This computer's home-network addresses it can publish on (a choice when there are several). */
+  addresses: string[]
   /** The signed-in Proton address (the mail apps' username), if known. */
   account: string
 }

@@ -49,10 +49,19 @@ def state(status_dir: str, pending: bool) -> dict:
     servers = [n for n in names if n.endswith(".local")] + ([address] if address else [])
     fp = env.get("fingerprint", "")
     on = env.get("state") == "on"
+    # The host's home-network addresses it would publish on (private only).
+    addresses = []
+    for a in env.get("addresses", "").split(","):
+        a = _address(a.strip())
+        if a and ipaddress.IPv4Address(a).is_private and a not in addresses:
+            addresses.append(a)
+    health = env.get("health", "")
     return {
         "known": bool(env),
         "on": on,
         "running": on and env.get("running") == "yes",
+        "health": health if on and health in ("healthy", "starting", "unhealthy", "restarting", "exited", "absent") else "",
+        "addresses": addresses[:8],
         "pending": pending,
         "address": address,
         "servers": servers,

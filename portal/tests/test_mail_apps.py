@@ -57,7 +57,20 @@ def test_turning_on(portal, claimed, fake):
     _, c = claimed
     r = post(portal, c, "/api/mail-apps", {"on": True, "confirm": True})
     assert r.status == 200 and r.data["pending"] is True
-    assert "action=on\n" in (portal.tmp / "req" / requests(portal)[0]).read_text()
+    body = (portal.tmp / "req" / requests(portal)[0]).read_text()
+    assert "action=on\n" in body and "address=" not in body
+
+
+def test_turning_on_with_a_chosen_address(portal, claimed, fake):
+    _, c = claimed
+    status(portal, state="off", addresses="192.168.1.20,10.0.0.5,8.8.8.8,junk")
+    assert get(portal, c, "/api/mail-apps").data["addresses"] == ["192.168.1.20", "10.0.0.5"]
+    for bad in ("8.8.8.8", "192.168.1.99", "0.0.0.0", 5, "192.168.1.20\nsecret=x"):
+        assert post(portal, c, "/api/mail-apps", {"on": True, "confirm": True, "address": bad}).status == 400, bad
+    assert requests(portal) == []
+    assert post(portal, c, "/api/mail-apps", {"on": True, "confirm": True, "address": "10.0.0.5"}).status == 200
+    assert "address=10.0.0.5\n" in (portal.tmp / "req" / requests(portal)[0]).read_text()
+    assert ("mail apps on the network: on requested", "10.0.0.5", "ok") in audit(portal)
 
 
 def test_shows_only_what_it_can_vouch_for(portal, claimed, fake):
@@ -103,6 +116,8 @@ def test_password_needs_a_fresh_check_and_is_audited(portal, claimed, fake):
     assert r.getheader("Cache-Control") == "no-store"
     assert fake.seen[-1][0] == "/app-password"
     assert ("mail apps: password shown", "me@proton.example", "ok") in audit(portal)
+    shown = [n for n in requests(portal) if n.startswith("mail_apps_shown.")]
+    assert len(shown) == 1 and "secret=mail_apps_shown\naction=shown\n" in (portal.tmp / "req" / shown[0]).read_text()
     assert all("GEN-pw_123" not in str(row) for row in portal.db.all("SELECT * FROM audit"))
 
 

@@ -130,7 +130,7 @@ data["/api/mail-apps"] = { known: true, on: true, running: true, pending: false,
   servers: ["bridgekeep.local", "192.168.1.40"], imap_port: 993, smtp_port: 465,
   fingerprint: "3F:A2:91:0C:7E:55:14:B8:2D:6A:C0:9F:11:E4:73:8B:52:0D:AA:6C:93:F1:08:2E:B7:44:19:CD:65:7A:E2:30",
   since: now - 86400 * 2, since_text: "2 days ago", when: now - 120, when_text: "2 minutes ago", result: "ok", cert: true,
-  portal_lan: true, account: "you@proton.me" }
+  health: "healthy", addresses: ["192.168.1.40", "10.0.0.5"], account: "you@proton.me" }
 data["/api/mail-apps/password"] = { username: "you@proton.me", password: "demo-only-NotARealPassword" }
 export const demo = {
   has: (p: string) => p.split("?")[0] in data,

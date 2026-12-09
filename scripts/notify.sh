@@ -22,7 +22,7 @@
 #   secret_changed   the API key or webhook was changed from the portal
 #   analyzer_mode_changed  the analyzer switched between shadow (log only) and live (moves mail)
 #   move_cap         live mode reached its daily limit of moves; log only until tomorrow
-#   mail_apps_changed  mail apps on the network (IMAP/SMTP) were turned on or off
+#   mail_apps_changed  mail apps on the network: on, off, failed, or their password shown
 #   imap_refused     in live mode, the IMAP proxy refused an analyzer command (a bug or tampering)
 #   test             a test message
 #
@@ -87,7 +87,12 @@ message() { # EVENT DETAIL -> the text, or nothing for an unknown event
     analyzer_mode_changed) echo "The analyzer's mode changed${d:+: $d}. If you didn't do this, switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
     move_cap)         echo "The analyzer reached its daily limit of mail moves${d:+ ($d)}, so it only logs until tomorrow. Change the limit on the portal's Analyzer page." ;;
     imap_refused)     echo "The analyzer tried something its mail proxy doesn't allow${d:+ ($d)}. That means a bug or tampering. Switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
-    mail_apps_changed) echo "Mail apps on your network: ${d:-changed}. If you didn't do this, turn it off on the portal's Mail apps page, or on the host run: ./bridgekeep mail-apps off" ;;
+    mail_apps_changed) case $2 in   # fixed sentences only: on | off | failed | shown
+        on)     echo "Mail apps on your home network are on: devices at home can now reach your mail with Bridge's password. If you didn't do this, turn them off on the portal's Mail apps page." ;;
+        off)    echo "Mail apps on your home network are off." ;;
+        failed) echo "Mail apps on your home network didn't turn on. The portal's Mail apps page says why." ;;
+        shown)  echo "Bridge's password for mail apps was shown in the admin portal. If this wasn't you, change the portal password and turn mail apps off on the Mail apps page." ;;
+      esac ;;
     secret_changed)   echo "Changed from the admin portal: ${d:-a secret}. If this wasn't you, change the portal password and on the host run: ./bridgekeep doctor" ;;
     test)             echo "Test message: Bridgekeep alerts reach this channel." ;;
   esac

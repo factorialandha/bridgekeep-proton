@@ -4,6 +4,7 @@
 //	bridgekeep-broker relay          run the relay (the mail-apps container)
 //	bridgekeep-broker relay-cert     print the relay's certificate (PEM)
 //	bridgekeep-broker relay-cert --fingerprint   print its SHA-256 fingerprint
+//	bridgekeep-broker relay-cert --days-left     print whole days until it expires
 //	bridgekeep-broker relay-health   exit 0 if every listener completes a TLS handshake
 //
 // Bridge accepts a password without TLS (it expects to sit on 127.0.0.1), so
@@ -19,7 +20,11 @@
 //	RELAY_ROUTES  listen=upstream pairs (default "1993=bridge:1143,1465=bridge:1025")
 //	RELAY_ALLOW   source networks allowed in (default: private, link-local,
 //	              shared/CGNAT and loopback ranges only)
-//	RELAY_MAX     connections per listener (default 32)
+//	RELAY_DENY    source networks refused even so (checked first): compose
+//	              passes the published network's gateway, which every client
+//	              looks like when Docker's userland proxy forwards, and
+//	              Bridgekeep's own networks
+//	RELAY_MAX     connections per listener (default 16)
 package main
 
 import (
@@ -74,11 +79,12 @@ type relayConfig struct {
 	names  []string
 	routes []route
 	allow  []*net.IPNet
+	deny   []*net.IPNet
 	max    int
 }
 
 func relayConfigFromEnv() (relayConfig, error) {
-	c := relayConfig{dir: env("RELAY_DIR", "/mail-apps"), max: envInt("RELAY_MAX", 32)}
+	c := relayConfig{dir: env("RELAY_DIR", "/mail-apps"), max: envInt("RELAY_MAX", 16)}
 	c.names = splitList(os.Getenv("RELAY_NAMES"))
 	for _, p := range splitList(env("RELAY_ROUTES", "1993=bridge:1143,1465=bridge:1025")) {
 		l, u, ok := strings.Cut(p, "=")
@@ -100,6 +106,13 @@ func relayConfigFromEnv() (relayConfig, error) {
 			return c, fmt.Errorf("RELAY_ALLOW: %q is not a network", a)
 		}
 		c.allow = append(c.allow, n)
+	}
+	for _, a := range splitList(os.Getenv("RELAY_DENY")) {
+		_, n, err := net.ParseCIDR(a)
+		if err != nil {
+			return c, fmt.Errorf("RELAY_DENY: %q is not a network", a)
+		}
+		c.deny = append(c.deny, n)
 	}
 	if c.max < 1 {
 		c.max = 1
@@ -260,6 +273,7 @@ func writeAtomic(path string, data []byte, mode os.FileMode) error {
 // --- the relay ------------------------------------------------------------
 
 type relay struct {
+	log  quiet
 	cfg  relayConfig
 	tls  *tls.Config
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -274,12 +288,42 @@ func (r *relay) allowed(addr net.Addr) bool {
 	if ip == nil {
 		return false
 	}
+	for _, n := range r.cfg.deny {
+		if n.Contains(ip) {
+			return false
+		}
+	}
 	for _, n := range r.cfg.allow {
 		if n.Contains(ip) {
 			return true
 		}
 	}
 	return false
+}
+
+// quiet keeps a scan of the network from flooding the log: at most 20
+// lines a minute, then one line saying how many were left out.
+type quiet struct {
+	mu      sync.Mutex
+	start   time.Time
+	n, held int
+}
+
+func (q *quiet) printf(format string, a ...any) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if now := time.Now(); now.Sub(q.start) > time.Minute {
+		if q.held > 0 {
+			log.Printf("(%d more like these in the last minute left out)", q.held)
+		}
+		q.start, q.n, q.held = now, 0, 0
+	}
+	if q.n >= 20 {
+		q.held++
+		return
+	}
+	q.n++
+	log.Printf(format, a...)
 }
 
 // serve accepts on one listener until it is closed.
@@ -295,14 +339,14 @@ func (r *relay) serve(ln net.Listener, upstream string) {
 			continue
 		}
 		if !r.allowed(c.RemoteAddr()) {
-			log.Printf("refused %s: not a home-network address", c.RemoteAddr())
+			r.log.printf("refused %s: not a home-network address", c.RemoteAddr())
 			_ = c.Close()
 			continue
 		}
 		select {
 		case slots <- struct{}{}:
 		default:
-			log.Printf("refused %s: already %d connections on %s", c.RemoteAddr(), r.cfg.max, ln.Addr())
+			r.log.printf("refused %s: already %d connections on %s", c.RemoteAddr(), r.cfg.max, ln.Addr())
 			_ = c.Close()
 			continue
 		}
@@ -324,7 +368,7 @@ func (r *relay) pipe(raw net.Conn, upstream string) {
 	if err := c.Handshake(); err != nil {
 		// Usually a mail app that hasn't trusted the certificate yet, or one
 		// set to STARTTLS or no encryption instead of SSL/TLS.
-		log.Printf("TLS handshake with %s failed: %v", raw.RemoteAddr(), err)
+		r.log.printf("TLS handshake with %s failed: %v", raw.RemoteAddr(), err)
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
@@ -385,13 +429,22 @@ func relayMain(args []string) int {
 			log.Printf("no certificate yet: %v", err)
 			return 1
 		}
-		if len(args) > 1 && args[1] == "--fingerprint" {
+		if len(args) > 1 && (args[1] == "--fingerprint" || args[1] == "--days-left") {
 			blk, _ := pem.Decode(b)
 			if blk == nil || blk.Type != "CERTIFICATE" {
 				log.Print("the saved certificate isn't PEM")
 				return 1
 			}
-			fmt.Println(fingerprint(blk.Bytes))
+			if args[1] == "--fingerprint" {
+				fmt.Println(fingerprint(blk.Bytes))
+				return 0
+			}
+			leaf, err := x509.ParseCertificate(blk.Bytes)
+			if err != nil {
+				log.Printf("the saved certificate doesn't parse: %v", err)
+				return 1
+			}
+			fmt.Println(int(time.Until(leaf.NotAfter).Hours() / 24))
 			return 0
 		}
 		_, _ = os.Stdout.Write(b)

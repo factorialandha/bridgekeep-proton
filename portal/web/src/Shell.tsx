@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { NavLink, Outlet, useLocation } from "react-router"
 import {
-  Activity, Inbox, ScrollText, ListChecks, Sparkles, Settings, Ellipsis, Monitor, Moon, Sun, LogOut, Eye,
+  Activity, Inbox, ScrollText, ListChecks, Sparkles, Settings, Ellipsis, Monitor, Moon, Sun, LogOut, Eye, Smartphone,
 } from "lucide-react"
 import { api, setCsrf, type Session } from "./api"
 import { cn } from "@/lib/utils"
@@ -23,7 +23,10 @@ const NAV: Item[] = [
   { to: "/log", label: "Log", icon: ScrollText, spa: true, phone: true },
   { to: "/lists", label: "Lists", icon: ListChecks, spa: true, phone: true },
   { to: "/analyzer", label: "Analyzer", icon: Sparkles, spa: true, phone: false },
+  { to: "/mail-apps", label: "Mail apps", icon: Smartphone, spa: true, phone: false },
   { to: "/settings", label: "Settings", icon: Settings, spa: true, phone: false },
+  // Desktop: the rest (Proton account, older mail, audit log). Phones have their own More tab.
+  { to: "/more", label: "More", icon: Ellipsis, spa: true, phone: false },
 ]
 
 function Count({ n, className }: { n: number; className?: string }) {
@@ -91,7 +94,7 @@ export function Shell() {
     }, () => { window.location.href = "/login" })
   }, [loc.pathname])
   const waiting = session?.review_waiting ?? 0
-  const moreActive = ["/more", "/analyzer", "/settings", "/audit", "/backfill", "/proton"].some((p) => loc.pathname.startsWith(p))
+  const moreActive = ["/more", "/analyzer", "/settings", "/audit", "/backfill", "/proton", "/mail-apps"].some((p) => loc.pathname.startsWith(p))
 
   return (
     <div className="min-h-svh bg-background">

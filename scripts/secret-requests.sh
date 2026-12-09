@@ -18,8 +18,11 @@
 #   provider=, model=, endpoint=, price_in=, price_out=   (ai_vendor only)
 #
 # mail_apps runs scripts/mail-apps.sh on|off (docs/mail-apps.md), which
-# reports in its own status file, mail-apps.env; no value, at most once per
-# MAIL_APPS_MINUTES (2).
+# reports in its own status file, mail-apps.env; on may carry address=<IPv4>
+# (one the portal was offered). On at most once per MAIL_APPS_MINUTES (2);
+# off, the safe direction, any time. mail_apps_shown (action shown) only
+# sends the alert that Bridge's password was shown in the portal, at most
+# once a minute.
 #
 # ai_vendor runs scripts/analyzer-provider.sh with --key-stdin --yes: it checks
 # every field again, alerts Discord ("AI vendor changed") and rewrites
@@ -111,11 +114,12 @@ too_soon() { # NAME MINUTES -> 0 (and prints minutes left) while a change is too
 }
 
 handle() { # FILE (already in the inbox and checked)
-  local f=$1 secret action id value left last4 v_provider='' v_model='' v_endpoint='' v_in='' v_out=''
+  local f=$1 secret action id value address left last4 v_provider='' v_model='' v_endpoint='' v_in='' v_out=''
   secret=$(sed -n 's/^secret=\([a-z_]*\)$/\1/p' "$f" | head -n1)
   action=$(sed -n 's/^action=\([a-z]*\)$/\1/p' "$f" | head -n1)
   id=$(sed -n 's/^id=\([0-9a-f]\{8,32\}\)$/\1/p' "$f" | head -n1)
   value=$(sed -n 's/^value=//p' "$f" | head -n1 | tr -d '\r')
+  address=$(sed -n 's/^address=\([0-9]\{1,3\}\(\.[0-9]\{1,3\}\)\{3\}\)$/\1/p' "$f" | head -n1)
   if [[ $secret == ai_vendor ]]; then
     v_provider=$(sed -n 's/^provider=\(anthropic\|openai\|gemini\|local\)$/\1/p' "$f" | head -n1)
     v_model=$(sed -n 's/^model=\([A-Za-z0-9][A-Za-z0-9._:/-]\{0,99\}\)$/\1/p' "$f" | head -n1)
@@ -126,7 +130,7 @@ handle() { # FILE (already in the inbox and checked)
   rm -f -- "$f"
   case $secret:$action in
     anthropic_api_key:set|anthropic_api_key:remove|discord_webhook:set|discord_webhook:remove|test_alert:test|ai_vendor:set) ;;
-    mail_apps:on|mail_apps:off) value= ;;
+    mail_apps:on|mail_apps:off|mail_apps_shown:shown) value= ;;
     *) say "ignored a request that isn't one the portal may make"; value=; return 0 ;;
   esac
   [[ -n $id ]] || { say "ignored a $secret request without an id"; value=; return 0; }
@@ -144,14 +148,20 @@ handle() { # FILE (already in the inbox and checked)
     return 0
   fi
 
+  if [[ $secret == mail_apps_shown ]]; then
+    too_soon mail_apps_shown 1 >/dev/null && return 0
+    date +%s >"$state/secret-last-mail_apps_shown"
+    notify send mail_apps_changed shown
+    return 0
+  fi
   if [[ $secret == mail_apps ]]; then
-    if left=$(too_soon mail_apps "$MAIL_APPS_MINUTES"); then
+    if [[ $action == on ]] && left=$(too_soon mail_apps "$MAIL_APPS_MINUTES"); then
       say "refused a mail apps change: the last one was under $MAIL_APPS_MINUTES minutes ago"
-      bash "$mail_apps_sh" refuse --id "$id" "changed less than $MAIL_APPS_MINUTES minutes ago, try again in $left min" || true
+      bash "$mail_apps_sh" refuse --id "$id" "It was turned on less than $MAIL_APPS_MINUTES minutes ago. Try again in $left min." || true
       return 0
     fi
     date +%s >"$state/secret-last-mail_apps"
-    bash "$mail_apps_sh" "$action" --id "$id" || say "mail apps $action did not complete (see above)"
+    bash "$mail_apps_sh" "$action" ${address:+"$address"} --portal --id "$id" || say "mail apps $action did not complete (see above)"
     return 0
   fi
   if left=$(too_soon "$secret" "$CHANGE_MINUTES"); then

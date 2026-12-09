@@ -155,6 +155,7 @@ LABEL org.opencontainers.image.title="proton-bridge" \
       org.opencontainers.image.source="https://github.com/factorialandha/bridgekeep-proton" \
       org.opencontainers.image.revision="${IMAGE_REVISION}" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      io.bridgekeep.mail-apps="1" \
       io.bridgekeep.bridge-source="https://github.com/ProtonMail/proton-bridge/tree/v${BRIDGE_VERSION}" \
       io.bridgekeep.bridge-commit="${BRIDGE_SOURCE_COMMIT}"
 
