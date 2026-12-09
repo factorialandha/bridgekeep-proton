@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_vendored_validator_matches_the_analyzer():
-    for name in ("lists.py", "text.py"):
+    for name in ("lists.py", "text.py", "folders.py"):
         ours = ROOT / "portal" / "src" / "portal" / "_analyzer" / name
         theirs = ROOT / "analyzer" / "src" / "analyzer" / name
         if not theirs.exists():
@@ -134,7 +134,8 @@ def test_analyzer_settings_page_saves_validates_and_audits(claimed):
     data = yaml.safe_load((portal.tmp / "pc" / "settings.yaml").read_text())
     assert data == {"model": {"enabled": True, "monthly_budget_usd": 35.0},
                     "thresholds": {"quarantine": 0.95, "review": 0.6},
-                    "limits": {"max_per_hour": 50, "max_per_day": 400, "max_moves_per_day": 50},
+                    "limits": {"max_per_hour": 50, "max_per_day": 400, "max_moves_per_day": 50,
+                               "max_sorts_per_day": 300, "max_sorts_per_folder_hour": 30},
                     "imap": {"poll_seconds": 120}}
     audit = [tuple(a) for a in portal.db.all("SELECT action, target FROM audit")]
     assert ("analyzer settings changed", "model.monthly_budget_usd, thresholds.quarantine, thresholds.review, "

@@ -173,6 +173,24 @@ def live_fields(data: dict) -> dict:
     }
 
 
+def folder_fields(data: dict) -> dict:
+    """Folder-rule numbers from health.json (analyzer PR #6): per rule id, and the undo result."""
+    def n(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+    fr = data.get("folder_rules") if isinstance(data.get("folder_rules"), dict) else {}
+    stats = {}
+    for r in fr.get("rules", [])[:40] if isinstance(fr.get("rules"), list) else []:
+        if isinstance(r, dict) and isinstance(r.get("id"), str) and len(r["id"]) <= 20:
+            stats[r["id"]] = {k: n(r.get(k)) for k in ("would", "sorted", "moved_back")}
+    undo = data.get("sort_undo") if isinstance(data.get("sort_undo"), dict) else None
+    return {
+        "stats": stats, "sorted_today": n(data.get("sorted_today")),
+        "problems": [str(x)[:200] for x in fr.get("problems", [])[:20]] if isinstance(fr.get("problems"), list) else [],
+        "undo": {"ts": n(undo.get("ts")), "moved": n(undo.get("moved")), "failed": n(undo.get("failed")),
+                 "folder": str(undo.get("folder", ""))[:130]} if undo else None,
+    }
+
+
 def iso(ts: float | None) -> str:
     return dt.datetime.fromtimestamp(float(ts)).astimezone().isoformat(timespec="minutes") if ts else ""
 
@@ -192,7 +210,7 @@ def short_when(ts: float | None, now: float | None = None) -> str:
 
 def analyzer_health(settings: Settings, directory: str | None = None) -> dict:
     p = Path(directory or settings.analyzer_data) / "health.json"
-    empty = {"detail": "", "ts": 0.0, "mode": "shadow", "live_available": False, "live": {}, "model": "", "spend": None, "budget": None,
+    empty = {"detail": "", "ts": 0.0, "mode": "shadow", "live_available": False, "live": {}, "folders": folder_fields({}), "model": "", "spend": None, "budget": None,
              "settings_problems": [], "provider": "", "provider_label": "", "model_name": ""}
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -215,6 +233,7 @@ def analyzer_health(settings: Settings, directory: str | None = None) -> dict:
            # An analyzer that can move mail reports mode_requested (live-mode contract).
            "live_available": isinstance(data.get("mode_requested"), str),
            "live": live_fields(data),
+           "folders": folder_fields(data),
            "model": str(data.get("model", ""))[:40], "spend": None, "budget": None,
            "provider": str(data.get("provider", ""))[:20],
            "provider_label": vendors.label(str(data.get("provider", ""))), "model_name": str(data.get("model_name", ""))[:100],

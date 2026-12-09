@@ -23,6 +23,7 @@ from pathlib import Path
 
 import yaml
 
+from ._analyzer import folders as F
 from ._analyzer import lists as L
 
 LIST_NAMES = ("protect", "block", "keywords")
@@ -60,6 +61,8 @@ SETTINGS = {
     "limits.max_per_hour": (int, 1, 10000, 120),
     "limits.max_per_day": (int, 1, 100000, 1000),
     "limits.max_moves_per_day": (int, 0, 5000, 200),
+    "limits.max_sorts_per_day": (int, 0, 5000, 300),
+    "limits.max_sorts_per_folder_hour": (int, 1, 500, 30),
     "imap.poll_seconds": (int, 15, 3600, 60),
 }
 MAX_SETTINGS_BYTES = 64 * 1024
@@ -389,7 +392,8 @@ class PortalConfig:
     # Corrections (analyzer feedback.py): one JSON line each, rotated at 1 MB.
     FEEDBACK = "feedback.jsonl"
     FEEDBACK_ROTATE = 1024 * 1024
-    FEEDBACK_LABELS = ("legitimate", "promotional", "spam", "phishing", "withdrawn")   # withdrawn: Clear
+    # withdrawn: Clear. inbox: move a message a folder rule sorted back to INBOX.
+    FEEDBACK_LABELS = ("legitimate", "promotional", "spam", "phishing", "withdrawn", "inbox")
 
     def append_feedback(self, message_key: str, label: str, ts: int | None = None) -> None:
         if label not in self.FEEDBACK_LABELS or not 0 < len(message_key) <= 200 or not message_key.isprintable():
@@ -483,3 +487,134 @@ class PortalConfig:
                 pass
             except OSError as e:
                 raise ConfigError(f"Couldn't resume ({e.strerror}).") from None
+
+
+    # Folder rules (docs/folder-rules.md): folder-rules.yaml, validated with the
+    # analyzer's own folders.py (vendored) before it is written, so the analyzer
+    # and its IMAP proxy never see a rule they would turn off.
+    RULES = F.FILE_NAME
+    OWN_FOLDERS = ("AI-Review", "AI-Quarantine", "AI-Digest")
+
+    def folder_rules(self) -> F.Rules:
+        return F.load(str(self.dir), self.OWN_FOLDERS)
+
+    def _raw_rules(self) -> list[dict]:
+        """The rules as written (only ones that still validate are kept on a rewrite)."""
+        return [self._rule_dict(r) for r in self.folder_rules().rules]
+
+    @staticmethod
+    def _rule_dict(r: "F.Rule") -> dict:
+        return {"id": r.id, "folder": r.folder, "describe": r.describe, "state": r.state, "since": r.since,
+                "min_confidence": r.min_confidence, "only_senders": [str(x) for x in r.only_senders],
+                "always_senders": [str(x) for x in r.always_senders]}
+
+    def _write_rules(self, rules: list[dict]) -> None:
+        for raw in rules:
+            F.parse_rule(raw, self.OWN_FOLDERS)        # RuleError: shown to the admin
+        body = ("# Written by the Bridgekeep admin portal. Change these on its Folders page.\n"
+                + yaml.safe_dump({"version": 1, "rules": rules}, sort_keys=False, allow_unicode=False))
+        raw = body.encode("utf-8")
+        if len(raw) > F.MAX_BYTES:
+            raise ConfigError("That's more than the folder rules file can hold. Shorten some descriptions.")
+        self._replace(self.RULES, raw)
+
+    def _change_rules(self, fn) -> object:
+        with self._lock:
+            rules = self._raw_rules()
+            out = fn(rules)
+            try:
+                self._write_rules(rules)
+            except F.RuleError as e:
+                raise ConfigError(_sentence(str(e))) from None
+            return out
+
+    def add_rule(self, folder: str, describe: str) -> dict:
+        """A new rule, in Log only. Returns it."""
+        try:
+            folder = F.check_folder(folder, self.OWN_FOLDERS)
+            describe = F.check_describe(describe)
+        except F.RuleError as e:
+            raise ConfigError(_sentence(str(e))) from None
+
+        def add(rules: list[dict]) -> dict:
+            if len(rules) >= F.MAX_RULES:
+                raise ConfigError(f"You can have up to {F.MAX_RULES} folder rules.")
+            if any(r["folder"].lower() == folder.lower() for r in rules):
+                raise ConfigError(f"There's already a rule for {folder}.")
+            rule = {"id": "f_" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(10)),
+                    "folder": folder, "describe": describe, "state": "log", "since": int(time.time()),
+                    "min_confidence": F.DEFAULT_MIN_CONFIDENCE, "only_senders": [], "always_senders": []}
+            rules.append(rule)
+            return rule
+        return self._change_rules(add)
+
+    def _find(self, rules: list[dict], rule_id: str) -> dict:
+        for r in rules:
+            if r["id"] == rule_id:
+                return r
+        raise ConfigError("That folder rule has changed. Reload the page.")
+
+    def get_rule(self, rule_id: str) -> dict | None:
+        return next((r for r in self._raw_rules() if r["id"] == rule_id), None)
+
+    def update_rule(self, rule_id: str, describe: str, min_confidence: float,
+                    only_senders: list[str], always_senders: list[str]) -> dict:
+        """Change a rule's wording, confidence or senders. Returns {"rule", "changed": [...]}.
+        New wording or senders restart its since, so only new mail is sorted under them."""
+        def upd(rules: list[dict]) -> dict:
+            r = self._find(rules, rule_id)
+            new = dict(r, describe=describe, min_confidence=min_confidence,
+                       only_senders=only_senders, always_senders=always_senders)
+            try:
+                parsed = F.parse_rule(new, self.OWN_FOLDERS)
+            except F.RuleError as e:
+                raise ConfigError(_sentence(str(e))) from None
+            new = self._rule_dict(parsed)
+            changed = [k for k in ("describe", "min_confidence", "only_senders", "always_senders") if new[k] != r[k]]
+            if any(k != "min_confidence" for k in changed) and new["state"] != "off":
+                new["since"] = int(time.time())
+            r.clear()
+            r.update(new)
+            return {"rule": dict(r), "changed": changed}
+        return self._change_rules(upd)
+
+    def set_rule_state(self, rule_id: str, state: str) -> dict:
+        if state not in F.STATES:
+            raise ConfigError("Choose Off, Log only or On.")
+
+        def st(rules: list[dict]) -> dict:
+            r = self._find(rules, rule_id)
+            if r["state"] != state:
+                r["state"] = state
+                if state != "off":
+                    r["since"] = int(time.time())
+            return dict(r)
+        return self._change_rules(st)
+
+    def delete_rule(self, rule_id: str) -> dict:
+        def rm(rules: list[dict]) -> dict:
+            r = self._find(rules, rule_id)
+            rules.remove(r)
+            return r
+        return self._change_rules(rm)
+
+    def request_unsort(self, rule_id: str, days: int) -> dict:
+        """Turn the rule off, then ask the analyzer to move back what it sorted."""
+        if days not in F.UNDO_DAYS:
+            raise ConfigError("Choose 1, 7 or 30 days.")
+        with self._lock:
+            rules = self._raw_rules()
+            r = self._find(rules, rule_id)
+            r["state"] = "off"
+            try:
+                self._write_rules(rules)
+            except F.RuleError as e:
+                raise ConfigError(_sentence(str(e))) from None
+            req = {"rule_id": rule_id, "folder": r["folder"], "days": days, "ts": time.time_ns() // 1000}
+            self._replace(F.UNDO_FILE, json.dumps(req).encode("utf-8"))
+            return r
+
+
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return (text[:1].upper() + text[1:]).rstrip(".") + "." if text else "That isn't a rule the analyzer can use."
