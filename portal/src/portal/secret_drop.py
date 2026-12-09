@@ -96,6 +96,10 @@ class SecretDrop:
         finally:
             body = key = ""
 
+    def request_mail_apps(self, on: bool) -> str:
+        """Turn mail apps on the network on or off (scripts/mail-apps.sh on the host)."""
+        return self._write("mail_apps", "on" if on else "off", "")
+
     def _write(self, name: str, action: str, body: str) -> str:
         if "\r" in body or len(body) > 900:
             raise DropError("Not a request the portal can make.")

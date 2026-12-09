@@ -13,6 +13,7 @@ import { AuditPage } from "./pages/Audit"
 import { AnalyzerVendorPage } from "./pages/AnalyzerVendor"
 import { AnalyzerLivePage } from "./pages/AnalyzerLive"
 import { ProtonPage } from "./pages/Proton"
+import { MailAppsPage } from "./pages/MailApps"
 
 export function App() {
   return (
@@ -30,6 +31,7 @@ export function App() {
         <Route path="analyzer/live" element={<AnalyzerLivePage />} />
         <Route path="more" element={<MorePage />} />
         <Route path="proton" element={<ProtonPage />} />
+        <Route path="mail-apps" element={<MailAppsPage />} />
         <Route path="backfill" element={<BackfillPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

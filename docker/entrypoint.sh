@@ -17,6 +17,9 @@ FORWARD_SMTP_PORT=${FORWARD_SMTP_PORT:-1025}
 FORWARD_BIND_ADDRS=${FORWARD_BIND_ADDRS:-}   # space separated; empty = every non-loopback IPv4
 FORWARD_IMAP=${FORWARD_IMAP:-true}            # turn each forwarder on or off
 FORWARD_SMTP=${FORWARD_SMTP:-false}         # SMTP is off unless asked for
+# Mail apps on the network (docs/mail-apps.md) send through Bridge, so the
+# relay needs SMTP; it reaches it on the internal mail network only.
+[[ ${MAIL_APPS:-off} == on ]] && FORWARD_SMTP=true
 FORWARD_MAX_CHILDREN=${FORWARD_MAX_CHILDREN:-32} # per listener; shares pids_limit with Bridge
 BRIDGE_RUN_ARGS=${BRIDGE_RUN_ARGS:---noninteractive}
 BRIDGE_LOG_LEVEL=${BRIDGE_LOG_LEVEL:-info}

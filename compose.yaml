@@ -4,8 +4,9 @@
 #   docker compose run --rm bridge-init       # one-time interactive login
 #   docker compose up -d                      # run
 #
-# Nothing is published on the host (no `ports:`; Docker's published ports
-# bypass host firewalls such as ufw). Other containers reach Bridge by joining
+# Bridge publishes nothing on the host (no `ports:`; Docker's published ports
+# bypass host firewalls such as ufw). Only the opt-in portal and mail-apps
+# relay publish, each on one chosen address. Other containers reach Bridge by joining
 # the `mail` network and connecting to bridge:1143 (IMAP). SMTP (bridge:1025)
 # is off by default; set BRIDGE_FORWARD_SMTP=true to turn it on.
 #
@@ -20,7 +21,13 @@
 # The admin portal is opt-in too (portal/README.md):
 #   docker compose --profile portal up -d     # then open http://localhost:8443
 # It listens on 127.0.0.1 only, has no route to the internet, never joins the
-# mail network and never sees a Proton or Bridge password.
+# mail network and never sees a Proton or Bridge password (except the one for
+# mail apps below, shown on request after a fresh password check).
+#
+# Mail apps on your network are opt-in too (docs/mail-apps.md): the portal's
+# Mail apps page, or `./bridgekeep mail-apps on`, starts the `mail-apps`
+# relay (profile "mail-apps"), which publishes IMAP and SMTP with TLS only on
+# one LAN address. Bridge itself still publishes nothing.
 
 name: proton-bridge
 
@@ -78,6 +85,10 @@ services:
       BROKER_GID: "10010"       # the socket's group: bridge and portal only
       BROKER_CRED_GID: "10011"  # the saved Bridge password's group: bridge and imap-proxy only
       BROKER_PEER_UIDS: "10003" # the portal's user; nobody else may use the socket
+      # Mail apps on the network (docs/mail-apps.md): on turns on SMTP
+      # forwarding for the relay and lets the portal show the Bridge password.
+      MAIL_APPS: ${MAIL_APPS:-off}
+      BROKER_APP_PASSWORD: ${MAIL_APPS:-off}
     group_add: ["10010", "10011"]
     volumes:
       - bridge-data:/home/bridge
@@ -204,6 +215,49 @@ services:
       timeout: 10s
       start_period: 20s
 
+  # -- Mail apps on your network (profile "mail-apps") ----------------------
+  # A TLS-only relay in front of Bridge's IMAP and SMTP (broker/relay.go).
+  # Bridge accepts a password without TLS, so the network never reaches it
+  # directly: the relay speaks TLS from the first byte with its own
+  # certificate, refuses addresses outside home-network ranges, and passes
+  # the stream to Bridge over the internal mail network. Its own user, no
+  # Bridge data, no secrets, no route to the internet. Started and stopped by
+  # scripts/mail-apps.sh (the portal's switch, or ./bridgekeep mail-apps).
+  mail-apps:
+    image: ${BRIDGE_IMAGE:-proton-bridge:local}
+    profiles: [mail-apps]
+    restart: unless-stopped
+    depends_on: [bridge]
+    user: "10005:10005"
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/bridgekeep-broker"]
+    command: ["relay"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+      - /home/bridge:size=1m    # the image's VOLUME; nothing of Bridge's is here
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    environment:
+      RELAY_NAMES: ${MAIL_APPS_NAMES:-}
+      RELAY_ROUTES: "1993=bridge:1143,1465=bridge:1025"
+    # One LAN address, never 0.0.0.0 (scripts/mail-apps.sh picks it).
+    ports:
+      - "${MAIL_APPS_ADDRESS:-127.0.0.1}:${MAIL_APPS_IMAP_PORT:-993}:1993"
+      - "${MAIL_APPS_ADDRESS:-127.0.0.1}:${MAIL_APPS_SMTP_PORT:-465}:1465"
+    volumes:
+      - mail-apps-tls:/mail-apps   # the relay's own key and certificate
+    networks:
+      mail: {}                  # to Bridge
+      mail-lan: {}              # the published side
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/bridgekeep-broker", "relay-health"]
+      interval: 60s
+      timeout: 10s
+      start_period: 10s
+
   # -- Admin portal (profile "portal") ---------------------------------------
 
   portal:
@@ -279,6 +333,7 @@ volumes:
   # saves (bridge and imap-proxy). The portal never mounts bridge-credential.
   broker-sock:
   bridge-credential:
+  mail-apps-tls:
 
 # Kept OUTSIDE the checkout (default /etc/bridgekeep/secrets; set
 # BRIDGEKEEP_SECRETS in .env to move it). `make analyzer-init` creates them,
@@ -323,6 +378,12 @@ networks:
   # those), but with no masquerade, so the portal has no route to the
   # internet, and no traffic between containers on it.
   portal-web:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+      com.docker.network.bridge.enable_icc: "false"
+  # The mail-apps relay's published side: like portal-web, no way out to the
+  # internet and no traffic between containers.
+  mail-lan:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
       com.docker.network.bridge.enable_icc: "false"

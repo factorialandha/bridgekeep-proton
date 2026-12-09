@@ -208,6 +208,32 @@ export interface ProtonStatus {
   mail_paused: boolean
 }
 
+export interface MailAppsData {
+  /** The host has written its status file at least once. */
+  known: boolean
+  on: boolean
+  running: boolean
+  /** A change is waiting in the host's drop box (applied within 5 minutes). */
+  pending: boolean
+  writable: boolean
+  address: string
+  /** What to type as the server, best first (a .local name, then the address). */
+  servers: string[]
+  imap_port: number | null
+  smtp_port: number | null
+  fingerprint: string
+  since: number | null
+  since_text: string
+  when: number | null
+  when_text: string
+  /** "ok", or "refused: <why>" for the last request. */
+  result: string
+  cert: boolean
+  portal_lan: boolean
+  /** The signed-in Proton address (the mail apps' username), if known. */
+  account: string
+}
+
 export class ApiError extends Error {
   status: number
   stepUp: boolean

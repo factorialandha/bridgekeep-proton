@@ -98,4 +98,30 @@ docker run --rm "${hardening[@]}" -v "$vol:/home/bridge" "$IMAGE" bash -c true >
   && fail "entrypoint ran an arbitrary command"
 pass "entrypoint refuses unknown commands"
 
+# 5. The mail-apps relay (broker/relay.go), run as compose runs it: its own
+# user, read-only, its own volume for the key. TLS only on the network side.
+relay=$id-relay rvol=$id-relay-tls
+cleanup_relay() { docker rm -f "$relay" >/dev/null 2>&1 || true; docker volume rm "$rvol" >/dev/null 2>&1 || true; }
+trap 'cleanup_relay; cleanup' EXIT
+docker run -d --name "$relay" --network "$net" --user 10005:10005 "${hardening[@]}" --tmpfs /home/bridge:size=1m \
+  -v "$rvol:/mail-apps" -e RELAY_NAMES=mail.local,192.168.1.20 -e RELAY_ROUTES=1993=bridge:1143,1465=bridge:1025 \
+  --entrypoint /usr/bin/tini "$IMAGE" -- /usr/local/bin/bridgekeep-broker relay >/dev/null
+ok=false
+for _ in $(seq 1 20); do
+  docker exec "$relay" /usr/local/bin/bridgekeep-broker relay-health 2>/dev/null && { ok=true; break; }
+  sleep 1
+done
+$ok || { docker logs "$relay" >&2; fail "mail-apps relay did not answer TLS"; }
+pass "mail-apps relay answers TLS on 1993 and 1465"
+fp=$(docker exec "$relay" /usr/local/bin/bridgekeep-broker relay-cert --fingerprint)
+[[ $fp =~ ^([0-9A-F]{2}:){31}[0-9A-F]{2}$ ]] || fail "relay fingerprint: $fp"
+[[ $(docker exec "$relay" stat -c '%a %u' /mail-apps/key.pem) == "600 10005" ]] || fail "relay key is not 0600 10005"
+pass "relay certificate made; its key is 0600 and the relay's own"
+out=$(docker run --rm --network "$net" --entrypoint bash "$IMAGE" -c \
+  "exec 3<>/dev/tcp/$relay/1993 && printf 'a LOGIN x y\r\n' >&3 && (timeout 5 cat <&3 || true)" | tr -d '\0' | head -c 200)
+[[ $out != *OK* && $out != *BAD* && $out != *NO* ]] || fail "relay answered plain text: $out"
+pass "relay never speaks plain text"
+docker logs "$relay" 2>&1 | grep -q 'TLS handshake with .* failed' || fail "relay didn't log the plain-text attempt"
+cleanup_relay
+
 echo "smoke test passed"

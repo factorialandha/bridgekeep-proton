@@ -22,6 +22,7 @@
 #   secret_changed   the API key or webhook was changed from the portal
 #   analyzer_mode_changed  the analyzer switched between shadow (log only) and live (moves mail)
 #   move_cap         live mode reached its daily limit of moves; log only until tomorrow
+#   mail_apps_changed  mail apps on the network (IMAP/SMTP) were turned on or off
 #   imap_refused     in live mode, the IMAP proxy refused an analyzer command (a bug or tampering)
 #   test             a test message
 #
@@ -86,11 +87,12 @@ message() { # EVENT DETAIL -> the text, or nothing for an unknown event
     analyzer_mode_changed) echo "The analyzer's mode changed${d:+: $d}. If you didn't do this, switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
     move_cap)         echo "The analyzer reached its daily limit of mail moves${d:+ ($d)}, so it only logs until tomorrow. Change the limit on the portal's Analyzer page." ;;
     imap_refused)     echo "The analyzer tried something its mail proxy doesn't allow${d:+ ($d)}. That means a bug or tampering. Switch it back to Shadow on the portal's Analyzer page, or on the host run: ./bridgekeep analyzer shadow" ;;
+    mail_apps_changed) echo "Mail apps on your network: ${d:-changed}. If you didn't do this, turn it off on the portal's Mail apps page, or on the host run: ./bridgekeep mail-apps off" ;;
     secret_changed)   echo "Changed from the admin portal: ${d:-a secret}. If this wasn't you, change the portal password and on the host run: ./bridgekeep doctor" ;;
     test)             echo "Test message: Bridgekeep alerts reach this channel." ;;
   esac
 }
-remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
+remind_hours() { case $1 in login_expired|health_failed) echo "${REMIND_HOURS:-6}" ;; test|secret_changed|ai_vendor_changed|analyzer_mode_changed|imap_refused|mail_apps_changed) echo 0 ;; *) echo "${REMIND_HOURS:-24}" ;; esac; }
 allowed_from() { # SPOOL_NAME EVENT
   case $1:$2 in
     analyzer:budget_cap|analyzer:login_expired|analyzer:health_failed|analyzer:health_recovered) return 0 ;;
@@ -144,8 +146,8 @@ send() {
   # Rate cap: timestamps of what went out in the last hour.
   touch "$state/sent"
   awk -v t=$((now - 3600)) '$1 > t' "$state/sent" >"$state/sent.tmp" && mv "$state/sent.tmp" "$state/sent"
-  # secret_changed and a mode change always go out: a change you didn't make must never be capped away.
-  if [[ $ev != secret_changed && $ev != analyzer_mode_changed ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
+  # secret_changed, a mode change and mail apps on/off always go out: a change you didn't make must never be capped away.
+  if [[ $ev != secret_changed && $ev != analyzer_mode_changed && $ev != mail_apps_changed ]] && (( $(wc -l <"$state/sent") >= MAX_PER_HOUR )); then
     say "already sent $MAX_PER_HOUR alerts this hour; '$ev' was only logged: $text"; return 0
   fi
   if post "$url" "$text"; then

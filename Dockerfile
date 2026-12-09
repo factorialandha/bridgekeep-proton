@@ -144,6 +144,9 @@ ARG BRIDGE_GID=10001
 # imap-proxy read the Bridge password the broker saves. Compose adds them.
 ARG BROKER_GID=10010
 ARG CRED_GID=10011
+# The mail-apps relay (broker/relay.go) runs as its own user, with only its
+# certificate folder: no Bridge data, no shared groups.
+ARG RELAY_UID=10005
 
 LABEL org.opencontainers.image.title="proton-bridge" \
       org.opencontainers.image.description="Headless Proton Mail Bridge (CLI mode)" \
@@ -176,7 +179,8 @@ RUN apt-get update \
  && groupadd --gid "${CRED_GID}" bridgekeep-cred \
  && usermod -aG bridgekeep-broker,bridgekeep-cred bridge \
  && install -d -m 2750 -o "${BRIDGE_UID}" -g "${BROKER_GID}" /run/broker \
- && install -d -m 2750 -o "${BRIDGE_UID}" -g "${CRED_GID}" /run/bridge-credential
+ && install -d -m 2750 -o "${BRIDGE_UID}" -g "${CRED_GID}" /run/bridge-credential \
+ && install -d -m 0700 -o "${RELAY_UID}" -g "${RELAY_UID}" /mail-apps
 
 COPY --from=bridge /bridge /usr/local/lib/proton-bridge/bridge
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint

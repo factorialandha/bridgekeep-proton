@@ -20,6 +20,8 @@ then pick the install guide for your host.
 - [operations.md](operations.md): status, updates, signing in again, using
   Bridge from your own containers, backups and troubleshooting
 - [alerts.md](alerts.md): Discord alerts and health checks
+- [mail-apps.md](mail-apps.md): using your phone's or computer's mail app with
+  Bridge at home (IMAP/SMTP, TLS only, off by default)
 
 ## Reference (for developers)
 

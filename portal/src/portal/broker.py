@@ -113,3 +113,42 @@ class Broker:
 
     def status(self) -> dict:
         return self.call("GET", "/status")[1]
+
+
+class Refused(Exception):
+    """The broker said no to /app-password: (HTTP status, its reason)."""
+
+    def __init__(self, code: int, reason: str):
+        super().__init__(reason)
+        self.code = code
+
+
+def app_password(path: str, timeout: float = 10) -> tuple[str, str]:
+    """(username, password) for mail apps on the network. The broker gives
+    it only while they're turned on, at most 10 times an hour. The caller
+    passes it straight to the admin's browser: never logged, never stored."""
+    b = Broker(path, timeout)
+    if not b.present():
+        raise Unavailable("The sign-in service isn't running. Check the Status page.")
+    conn = _Conn(path, timeout)
+    try:
+        conn.request("POST", "/app-password", body=b"{}", headers={"Content-Type": "application/json"})
+        r = conn.getresponse()
+        raw = r.read(4096 + 1)
+    except (OSError, http.client.HTTPException) as e:
+        raise Unavailable("The sign-in service didn't answer. Check the Status page, then try again.") from e
+    finally:
+        conn.close()
+    try:
+        data = json.loads(raw.decode("utf-8")) if len(raw) <= 4096 else None
+    except (UnicodeDecodeError, ValueError):
+        data = None
+    if not isinstance(data, dict):
+        raise Unavailable("The sign-in service answered with something the portal doesn't understand.")
+    if r.status != 200:
+        raise Refused(r.status, _clean(data.get("error"), 200))
+    user, pw = data.get("username"), data.get("password")
+    if not (isinstance(user, str) and isinstance(pw, str) and user and pw and len(user) <= 254 and len(pw) <= 1024
+            and user.isprintable() and pw.isprintable()):
+        raise Unavailable("The sign-in service answered with something the portal doesn't understand.")
+    return user, pw
