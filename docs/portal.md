@@ -143,7 +143,14 @@ the email yourself.
 ```sh
 ./bridgekeep portal network on     # asks which of this machine's addresses to use
 ./bridgekeep portal network off    # back to this machine only
+./bridgekeep portal port 8443      # move it to another port (1024-65535)
 ```
+
+Setup keeps the port and network setting in `.env`. If `.env` is missing them
+(for example after running setup from a fresh clone in a new folder), setup
+reads them back from the portal that is already running, so it stays on the
+same address and port. Setup also moves the nightly update check and the
+5-minute health check to the folder you ran it from.
 
 Network mode serves HTTPS only, with the portal's own certificate. Each
 browser warns once that it doesn't know the certificate. Continue only if the
