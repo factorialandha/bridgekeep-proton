@@ -15,7 +15,7 @@
 #   ./bridgekeep backfill     analyze older mail, after a cost estimate: estimate
 #                             [--since YYYY-MM-DD] [--limit N] | start ID | pause | resume | cancel | status
 #   ./bridgekeep portal       the admin website: where to open it, and
-#                             portal code | reset-admin | network on | network off
+#                             portal code | reset-admin | network on | network off | port NUMBER
 #   ./bridgekeep stop [bridge]   stop everything (or only Bridge) until start; alerts for it pause
 #   ./bridgekeep start [bridge]  start it again
 #   ./bridgekeep watch        the 5-minute health check (alerts, portal Status page):
@@ -589,6 +589,41 @@ ports_in_use() {
     docker ps -a --format '{{.Ports}}' 2>/dev/null | tr ',' '\n' | sed -n 's/.*:\([0-9]*\)->.*/\1/p'
   } | sort -un
 }
+# The portal container's own settings, as Docker last started it: PORTAL_PORT,
+# PORTAL_ADDRESS and PORTAL_HOSTS from its environment (no secrets there).
+portal_container_env() {
+  local id
+  id=$(docker compose --profile portal ps -a -q portal 2>/dev/null | head -n1)
+  [[ -n $id ]] || return 0
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" 2>/dev/null \
+    | grep -E '^PORTAL_(PORT|ADDRESS|HOSTS)=' || true
+}
+ipv4_ok() { # dotted quad, each part 0-255
+  local IFS=. o
+  [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  for o in $1; do (( 10#$o <= 255 )) || return 1; done
+}
+# If .env lost the portal's settings (a new checkout, or .env removed) but the
+# portal from before is still here, keep what it used: same port, and network
+# access on if it was on. Without this, setup starts over at this computer
+# only, and finds the old portal's own port "in use" and moves to the next one.
+portal_recover_env() {
+  [[ -z $(env_get PORTAL_PORT) ]] || return 0
+  local kv p a h
+  kv=$(portal_container_env)
+  p=$(sed -n 's/^PORTAL_PORT=//p' <<<"$kv" | tail -n1)
+  a=$(sed -n 's/^PORTAL_ADDRESS=//p' <<<"$kv" | tail -n1)
+  h=$(sed -n 's/^PORTAL_HOSTS=//p' <<<"$kv" | tail -n1)
+  [[ $p =~ ^[0-9]{1,5}$ ]] && (( p >= 1024 && p <= 65535 )) || return 0
+  env_set PORTAL_PORT "$p"
+  if ipv4_ok "$a" && [[ $a != 0.0.0.0 && $a != 127.* ]]; then
+    env_set PORTAL_ADDRESS "$a"
+    [[ $h =~ ^[A-Za-z0-9.,:-]{1,300}$ ]] && env_set PORTAL_HOSTS "$h"
+    note "Kept the portal's earlier settings (this folder didn't have them saved): port $p, open to your network on $a."
+  else
+    note "Kept the portal's earlier port $p (this folder didn't have it saved)."
+  fi
+}
 # PORTAL_PORT: kept once chosen, so reruns and updates never move it.
 portal_port() {
   local p used
@@ -656,6 +691,23 @@ portal_network_on() {
   env_set PORTAL_HOSTS "$hosts"
   ok "Network access on: HTTPS on $ip, opened as ${hosts//,/ or }"
 }
+# ./bridgekeep portal port NUMBER: move the portal to another port. The
+# portal's own current port doesn't count as taken.
+portal_set_port() {
+  local p=$1 own used
+  [[ $p =~ ^[0-9]{1,5}$ ]] && (( p >= 1024 && p <= 65535 )) \
+    || { say "usage: ./bridgekeep portal port NUMBER (1024-65535, for example 8443)"; exit 2; }
+  own=$(sed -n 's/^PORTAL_PORT=//p' <<<"$(portal_container_env)" | tail -n1)
+  if [[ $p != "$own" ]]; then
+    used=$(ports_in_use)
+    if grep -qx "$p" <<<"$used"; then
+      say "Port $p is already in use on this computer. Pick another: ./bridgekeep portal port NUMBER"; exit 1
+    fi
+  fi
+  env_set PORTAL_PORT "$p"
+  ok "Portal port: $p"
+  if portal_running; then portal_up; portal_show || true; fi
+}
 portal_network_off() {
   env_set PORTAL_ADDRESS ""; env_set PORTAL_HOSTS ""
   ok "Network access off: only this computer can open the portal"
@@ -682,6 +734,7 @@ s8_portal() {
   fi
   make_portal_config
   as_root bash scripts/secret-requests.sh init
+  portal_recover_env
   local port
   port=$(portal_port)
   docker_old_warning
@@ -727,7 +780,8 @@ cmd_portal() {
              *)   say "usage: ./bridgekeep portal network on|off"; exit 2 ;;
            esac
            if portal_running; then portal_up; portal_show; fi ;;
-    *) say "usage: ./bridgekeep portal [info|code|reset-admin|network on|network off]"; exit 2 ;;
+    port)  portal_set_port "${2:-}" ;;
+    *) say "usage: ./bridgekeep portal [info|code|reset-admin|network on|network off|port NUMBER]"; exit 2 ;;
   esac
 }
 
@@ -754,8 +808,16 @@ s9_updates() {
   local logfile=/var/log/bridgekeep/auto-update.log   # root-only folder, not the checkout
   local cmd="cd '$root' && bash scripts/auto-update.sh >> '$logfile' 2>&1; tail -n 5000 '$logfile' > '$logfile.tmp' && mv '$logfile.tmp' '$logfile'"
   local min=$((RANDOM % 60)) hour=$((3 + RANDOM % 2))
-  if update_scheduled; then ok "Already scheduled ($(update_when))"; s9_watch; return; fi
-  if ! ask Y "Check every night, build and test new Bridge releases, and tell you when one is ready to install?"; then
+  local moving=false
+  if update_scheduled && update_runs_here "$cmd"; then ok "Already scheduled ($(update_when))"; s9_watch; return; fi
+  if update_scheduled; then
+    note "The nightly update check runs from another Bridgekeep folder, not this one ($root)."
+    if ! ask Y "Move the nightly update check to this folder?"; then
+      note "Left as it is. Run ./bridgekeep setup here again to move it."; s9_watch; return
+    fi
+    moving=true; note "Moving the nightly update check to $root."
+  fi
+  if ! $moving && ! ask Y "Check every night, build and test new Bridge releases, and tell you when one is ready to install?"; then
     note "Not scheduled. Run ./bridgekeep update yourself, or ./bridgekeep setup to schedule it."; s9_watch; return
   fi
   as_root install -d -m 0700 -o 0 -g 0 /var/log/bridgekeep
@@ -875,6 +937,18 @@ status_mail_apps() {
   docker compose --profile mail-apps ps -q mail-apps 2>/dev/null | grep -q . && up="${G}up${N}"
   printf '%-14s %s\n' "Mail apps" "$up: IMAP $(env_get MAIL_APPS_ADDRESS):$(env_get MAIL_APPS_IMAP_PORT), SMTP $(env_get MAIL_APPS_ADDRESS):$(env_get MAIL_APPS_SMTP_PORT) (SSL/TLS)"
 }
+# A checkout moved to a new folder (say a fresh clone) still has the old
+# folder's nightly job and health check: they must run from this one.
+# TrueNAS keeps both in its own cron jobs; those are left as they are.
+update_runs_here() { # update_runs_here CMD
+  if is_truenas; then return 0
+  elif [[ -f /etc/systemd/system/bridgekeep-update.timer ]]; then as_root grep -qxF -- "$1" /usr/local/lib/bridgekeep/nightly-update 2>/dev/null
+  else as_root grep -qF -- "$1" /etc/cron.d/bridgekeep 2>/dev/null; fi
+}
+watch_runs_here() { # watch_runs_here WRAPPER LOGFILE
+  is_truenas && return 0
+  as_root grep -qxF -- "$(printf 'root=%q log=%q' "$root" "$2")" "$1" 2>/dev/null
+}
 update_scheduled() {
   if is_truenas; then midclt call cronjob.query 2>/dev/null | grep -q 'Bridgekeep auto-update'
   elif [[ -f /etc/systemd/system/bridgekeep-update.timer ]]; then systemctl is-enabled bridgekeep-update.timer >/dev/null 2>&1
@@ -897,7 +971,14 @@ watch_installed() {
 }
 install_watch() {
   local logfile=/var/log/bridgekeep/health-watch.log wrapper=/usr/local/lib/bridgekeep/health-watch script
-  if watch_installed && { is_truenas || [[ -f $wrapper ]]; }; then ok "Health check already runs every 5 minutes"; return; fi
+  if watch_installed && { is_truenas || [[ -f $wrapper ]]; }; then
+    if watch_runs_here "$wrapper" "$logfile"; then ok "Health check already runs every 5 minutes"; return; fi
+    note "The health check runs from another Bridgekeep folder, not this one ($root)."
+    if ! ask Y "Move the health check to this folder?"; then
+      note "Left as it is. Run ./bridgekeep setup here again to move it."; return
+    fi
+    note "Moving the health check to $root."
+  fi
   as_root install -d -m 0700 -o 0 -g 0 /var/log/bridgekeep
   checkout_safe || fail "The health check runs as root from this folder, so only root may be able to change it." \
     "sudo chown -R root:root '$root' && sudo chmod -R go-w '$root'"

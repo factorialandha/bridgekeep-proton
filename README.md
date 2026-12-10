@@ -283,7 +283,7 @@ Details: [docs/alerts.md](docs/alerts.md).
 | `./bridgekeep logs` | Follow Bridge's log |
 | `./bridgekeep update` | Check for, build and test a new Bridge now (doesn't install it) |
 | `./bridgekeep deploy-update` | Install the tested update, with automatic rollback |
-| `./bridgekeep portal` | Where to open the portal. Also `code`, `reset-admin`, `network on`, `network off` |
+| `./bridgekeep portal` | Where to open the portal. Also `code`, `reset-admin`, `network on`, `network off`, `port NUMBER` |
 | `./bridgekeep alerts` | Discord alerts: `on`, `off`, `test` |
 | `./bridgekeep watch` | Install the 5-minute health check if missing, and run one round |
 | `./bridgekeep backfill` | Analyze older mail: `estimate`, `start ID`, `pause`, `resume`, `cancel`, `status` |
