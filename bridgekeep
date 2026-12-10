@@ -598,6 +598,11 @@ portal_container_env() {
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" 2>/dev/null \
     | grep -E '^PORTAL_(PORT|ADDRESS|HOSTS)=' || true
 }
+ipv4_ok() { # dotted quad, each part 0-255
+  local IFS=. o
+  [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  for o in $1; do (( 10#$o <= 255 )) || return 1; done
+}
 # If .env lost the portal's settings (a new checkout, or .env removed) but the
 # portal from before is still here, keep what it used: same port, and network
 # access on if it was on. Without this, setup starts over at this computer
@@ -611,7 +616,7 @@ portal_recover_env() {
   h=$(sed -n 's/^PORTAL_HOSTS=//p' <<<"$kv" | tail -n1)
   [[ $p =~ ^[0-9]{1,5}$ ]] && (( p >= 1024 && p <= 65535 )) || return 0
   env_set PORTAL_PORT "$p"
-  if [[ $a =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && $a != 0.0.0.0 && $a != 127.* ]]; then
+  if ipv4_ok "$a" && [[ $a != 0.0.0.0 && $a != 127.* ]]; then
     env_set PORTAL_ADDRESS "$a"
     [[ $h =~ ^[A-Za-z0-9.,:-]{1,300}$ ]] && env_set PORTAL_HOSTS "$h"
     note "Kept the portal's earlier settings (this folder didn't have them saved): port $p, open to your network on $a."
@@ -806,7 +811,11 @@ s9_updates() {
   local moving=false
   if update_scheduled && update_runs_here "$cmd"; then ok "Already scheduled ($(update_when))"; s9_watch; return; fi
   if update_scheduled; then
-    moving=true; note "The nightly update check ran from another Bridgekeep folder; moving it to this one ($root)."
+    note "The nightly update check runs from another Bridgekeep folder, not this one ($root)."
+    if ! ask Y "Move the nightly update check to this folder?"; then
+      note "Left as it is. Run ./bridgekeep setup here again to move it."; s9_watch; return
+    fi
+    moving=true; note "Moving the nightly update check to $root."
   fi
   if ! $moving && ! ask Y "Check every night, build and test new Bridge releases, and tell you when one is ready to install?"; then
     note "Not scheduled. Run ./bridgekeep update yourself, or ./bridgekeep setup to schedule it."; s9_watch; return
@@ -964,7 +973,11 @@ install_watch() {
   local logfile=/var/log/bridgekeep/health-watch.log wrapper=/usr/local/lib/bridgekeep/health-watch script
   if watch_installed && { is_truenas || [[ -f $wrapper ]]; }; then
     if watch_runs_here "$wrapper" "$logfile"; then ok "Health check already runs every 5 minutes"; return; fi
-    note "The health check ran from another Bridgekeep folder; moving it to this one ($root)."
+    note "The health check runs from another Bridgekeep folder, not this one ($root)."
+    if ! ask Y "Move the health check to this folder?"; then
+      note "Left as it is. Run ./bridgekeep setup here again to move it."; return
+    fi
+    note "Moving the health check to $root."
   fi
   as_root install -d -m 0700 -o 0 -g 0 /var/log/bridgekeep
   checkout_safe || fail "The health check runs as root from this folder, so only root may be able to change it." \
