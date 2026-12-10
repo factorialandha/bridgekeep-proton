@@ -137,7 +137,7 @@ if [[ $what == bridge ]]; then
   # build; smoke-testing that with this checkout's tests would fail.
   want_recipe=$(bash scripts/build.sh --recipe) || skip "couldn't work out this checkout's Bridgekeep part (scripts/build.sh --recipe); building locally instead"
   [[ $(label bridgekeep.recipe) == "$want_recipe" ]] \
-    || skip "the published image has an different Bridgekeep part (startup script, sign-in broker or mail-apps relay) from this checkout, usually because the new one is still being published; building locally instead"
+    || skip "the published image has a different Bridgekeep part (startup script, sign-in broker or mail-apps relay) from this checkout, usually because the new one is still being published; building locally instead"
   docker tag "$repo@$digest" "$IMAGE:pulled"
   IMAGE=$IMAGE:pulled bash tests/smoke.sh >"$work/smoke.log" 2>&1 \
     || { tail -n 40 "$work/smoke.log" | plain >&2; docker image rm "$IMAGE:pulled" >/dev/null 2>&1 || true
