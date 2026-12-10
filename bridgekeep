@@ -614,9 +614,9 @@ portal_recover_env() {
   if [[ $a =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ && $a != 0.0.0.0 && $a != 127.* ]]; then
     env_set PORTAL_ADDRESS "$a"
     [[ $h =~ ^[A-Za-z0-9.,:-]{1,300}$ ]] && env_set PORTAL_HOSTS "$h"
-    note "Kept the portal's earlier settings (.env didn't have them): port $p, open to your network on $a."
+    note "Kept the portal's earlier settings (this folder didn't have them saved): port $p, open to your network on $a."
   else
-    note "Kept the portal's earlier port $p (.env didn't have it)."
+    note "Kept the portal's earlier port $p (this folder didn't have it saved)."
   fi
 }
 # PORTAL_PORT: kept once chosen, so reruns and updates never move it.
@@ -695,7 +695,9 @@ portal_set_port() {
   own=$(sed -n 's/^PORTAL_PORT=//p' <<<"$(portal_container_env)" | tail -n1)
   if [[ $p != "$own" ]]; then
     used=$(ports_in_use)
-    grep -qx "$p" <<<"$used" && fail "Port $p is already in use on this computer." "pick another: ./bridgekeep portal port NUMBER"
+    if grep -qx "$p" <<<"$used"; then
+      say "Port $p is already in use on this computer. Pick another: ./bridgekeep portal port NUMBER"; exit 1
+    fi
   fi
   env_set PORTAL_PORT "$p"
   ok "Portal port: $p"
