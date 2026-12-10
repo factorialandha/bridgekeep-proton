@@ -75,7 +75,8 @@ lives in a throwaway folder for the length of the job.
    attack from a preview change would look like.
 3. It pulls the image by the signed digest, never by tag.
 4. Bridge: the image's Bridge version and upstream source commit must match
-   `bridge-version.env`. Analyzer: it must have been built from this
+   `bridge-version.env`, and its `bridgekeep.recipe` label (startup script,
+   sign-in broker, mail-apps relay) must match this checkout's. Analyzer: it must have been built from this
    checkout's commit, or from an identical `analyzer/` folder (the same git
    tree hash, in the `io.bridgekeep.analyzer-tree` label), because it is only
    republished when `analyzer/` changes. `--allow-other-commit` overrides that. Then it runs the
@@ -85,6 +86,11 @@ Exit code 4 means there is nothing to pull here, for example because the host
 isn't signed in to the registry, nothing is published for this commit, or
 there's no public key for this branch yet. The caller then builds locally. `./bridgekeep setup` does
 exactly that.
+
+Exit code 5 means the image was signed correctly but failed the smoke test
+on this host. That isn't tampering: setup says why and builds locally, and
+the same smoke test then runs on that build. Exit code 1 (a missing or wrong
+signature) is the only case that stops setup.
 
 ## One-time setup (maintainer)
 
